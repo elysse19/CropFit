@@ -1,0 +1,2155 @@
+'use client'
+
+import { useEffect, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { logoutAction } from '@/app/(frontend)/auth-actions'
+import {
+  createListingAction,
+  getCatalogAction,
+  type CatalogData,
+  type ListingState,
+} from '@/app/(frontend)/listing-actions'
+import {
+  cancelRequestAction,
+  createRequestAction,
+  getBuyerRequestsAction,
+  getMarketplaceAction,
+  getMatchDashboardAction,
+  getMyListingsAction,
+  getMyOpenRequestsAction,
+  getMyRequestsAction,
+  getSellerContactAction,
+  getSellerFitAction,
+  requestMatchAction,
+  setListingStatusAction,
+  setMatchStatusAction,
+  type ActionState,
+  type BuyerRequestView,
+  type FitItem,
+  type Loaded,
+  type MarketListing,
+  type MatchItem,
+  type OpenRequest,
+  type SellerContact,
+} from '@/app/(frontend)/data-actions'
+
+type Page = 'matches' | 'marketplace' | 'requests' | 'create' | 'profile'
+type IconName =
+  | 'leaf'
+  | 'chevron'
+  | 'map'
+  | 'box'
+  | 'calendar'
+  | 'eye'
+  | 'message'
+  | 'x'
+  | 'search'
+  | 'filter'
+  | 'plus'
+  | 'user'
+  | 'bell'
+  | 'arrow'
+  | 'upload'
+  | 'edit'
+  | 'more'
+  | 'check'
+  | 'sliders'
+
+function Icon({
+  name,
+  size = 18,
+  className = '',
+}: {
+  name: IconName
+  size?: number
+  className?: string
+}) {
+  const paths: Record<IconName, React.ReactNode> = {
+    leaf: (
+      <>
+        <path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 18 2 18 2s2 8-2.2 12.3C14.5 15.7 12.8 16.2 11 16" />
+        <path d="M2 21c0-3 1.8-5.2 5.3-6.8" />
+      </>
+    ),
+    chevron: <path d="m6 9 6 6 6-6" />,
+    map: (
+      <>
+        <path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z" />
+        <circle cx="12" cy="10" r="2.5" />
+      </>
+    ),
+    box: (
+      <>
+        <path d="m21 8-9 5-9-5 9-5 9 5Z" />
+        <path d="m3 8 1 10 8 4 8-4 1-10M12 13v9" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M16 3v4M8 3v4M3 10h18" />
+      </>
+    ),
+    eye: (
+      <>
+        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="2.5" />
+      </>
+    ),
+    message: <path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4Z" />,
+    x: <path d="m6 6 12 12M18 6 6 18" />,
+    search: (
+      <>
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-4-4" />
+      </>
+    ),
+    filter: <path d="M4 5h16M7 12h10M10 19h4" />,
+    plus: <path d="M12 5v14M5 12h14" />,
+    user: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4 21a8 8 0 0 1 16 0" />
+      </>
+    ),
+    bell: (
+      <>
+        <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9" />
+        <path d="M10 21h4" />
+      </>
+    ),
+    arrow: <path d="m9 18 6-6-6-6" />,
+    upload: (
+      <>
+        <path d="M12 16V4m0 0L7 9m5-5 5 5" />
+        <path d="M4 15v5h16v-5" />
+      </>
+    ),
+    edit: (
+      <>
+        <path d="m14 4 6 6L9 21H3v-6Z" />
+        <path d="m12 6 6 6" />
+      </>
+    ),
+    more: (
+      <>
+        <circle cx="5" cy="12" r="1" />
+        <circle cx="12" cy="12" r="1" />
+        <circle cx="19" cy="12" r="1" />
+      </>
+    ),
+    check: <path d="m5 12 4 4L19 6" />,
+    sliders: (
+      <>
+        <path d="M4 6h16M4 18h16M4 12h16" />
+        <circle cx="8" cy="6" r="2" />
+        <circle cx="16" cy="12" r="2" />
+        <circle cx="10" cy="18" r="2" />
+      </>
+    ),
+  }
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {paths[name]}
+    </svg>
+  )
+}
+
+const pageNames: Record<Page, string> = {
+  matches: 'Buyer Matches',
+  marketplace: 'Crop Marketplace',
+  requests: 'Buyer Requests',
+  create: 'Post Crop / Request',
+  profile: 'My Profile',
+}
+
+type CropFitUser = {
+  fullName: string
+  email: string
+  phone?: string
+  roles: ('SELLER' | 'BUYER')[]
+  sellerName?: string
+  buyerName?: string
+  sellerType?: string
+  buyerType?: string
+}
+
+function App({ user }: { user: CropFitUser }) {
+  const hasSeller = user.roles.includes('SELLER')
+  const hasBuyer = user.roles.includes('BUYER')
+  const [activeRole, setActiveRole] = useState<'SELLER' | 'BUYER'>(hasSeller ? 'SELLER' : 'BUYER')
+  const [page, setPage] = useState<Page>(activeRole === 'SELLER' ? 'profile' : 'matches')
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [pending, startTransition] = useTransition()
+  const router = useRouter()
+  const initials = user.fullName
+    .split(' ')
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+  const navItems: { page: Page; label: string }[] =
+    activeRole === 'SELLER'
+      ? [
+          { page: 'profile', label: 'My Crop Listings' },
+          { page: 'requests', label: 'Browse Buyer Requests' },
+          { page: 'create', label: '+ Post Available Crop' },
+        ]
+      : [
+          { page: 'profile', label: 'My Crop Requests' },
+          { page: 'matches', label: 'Recommended Matches' },
+          { page: 'marketplace', label: 'Browse Marketplace' },
+          { page: 'create', label: '+ Submit Crop Request' },
+        ]
+
+  const switchRole = (role: 'SELLER' | 'BUYER') => {
+    setActiveRole(role)
+    setPage(role === 'SELLER' ? 'profile' : 'matches')
+  }
+
+  return (
+    <div className="min-h-screen bg-[#FAF8F5] text-[#302E2A]">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#50372c] text-white shadow-sm">
+        <div className="mx-auto flex h-18 max-w-[1440px] items-center gap-6 px-5 lg:px-8">
+          <button
+            onClick={() => setPage(activeRole === 'SELLER' ? 'profile' : 'matches')}
+            className="flex shrink-0 items-center gap-2"
+          >
+            <span className="grid size-9 place-items-center rounded-xl bg-[#F0B94A] text-[#2D5A27]">
+              <Icon name="leaf" size={23} />
+            </span>
+            <span className="text-xl font-bold tracking-tight">CropFit</span>
+          </button>
+          <nav className="hidden h-full flex-1 items-center justify-center gap-1 xl:flex">
+            {navItems.map((item, i) => (
+              <button
+                key={item.label}
+                onClick={() => setPage(item.page)}
+                className={`relative h-full px-4 text-sm font-semibold transition ${page === item.page ? 'text-white' : 'text-white/65 hover:text-white'}`}
+              >
+                <span className="mr-1.5 text-[11px] opacity-60">0{i + 1}</span>
+                {item.label}
+                {page === item.page && (
+                  <span className="absolute inset-x-4 bottom-0 h-[3px] rounded-t bg-[#F0B94A]" />
+                )}
+              </button>
+            ))}
+          </nav>
+          <div className="ml-auto hidden items-center gap-3 md:flex">
+            {hasSeller && hasBuyer ? (
+              <div className="flex items-center rounded-full border border-white/15 bg-white/10 p-1">
+                {(['SELLER', 'BUYER'] as const).map((role) => (
+                  <button
+                    key={role}
+                    onClick={() => switchRole(role)}
+                    className={`rounded-full px-3 py-1.5 text-[10px] font-bold transition ${activeRole === role ? 'bg-[#F0B94A] text-[#4A3329]' : 'text-white/65'}`}
+                  >
+                    Viewing as: {role === 'SELLER' ? 'Seller' : 'Buyer'}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-2 text-left">
+                <span className="grid size-7 place-items-center rounded-full bg-[#E7B84C] text-[11px] font-bold text-[#4a3329]">
+                  {initials}
+                </span>
+                <span className="max-w-45">
+                  <span className="block text-[10px] font-bold uppercase tracking-widest text-[#F0D08B]">
+                    {activeRole === 'SELLER' ? 'Seller account' : 'Buyer account'}
+                  </span>
+                  <span className="block truncate text-xs font-medium">
+                    {activeRole === 'SELLER' ? user.sellerName : user.buyerName}
+                  </span>
+                </span>
+                <Icon name="chevron" size={14} />
+              </div>
+            )}
+            <button className="relative grid size-9 place-items-center rounded-full text-white/75 hover:bg-white/10">
+              <Icon name="bell" size={19} />
+              <span className="absolute right-1 top-1 size-2 rounded-full bg-[#F0B94A]" />
+            </button>
+            <button
+              onClick={() => setPage('profile')}
+              className={`grid size-9 place-items-center rounded-full border text-sm font-bold ${page === 'profile' ? 'border-[#F0B94A] bg-[#2D5A27]' : 'border-white/20 bg-[#76594d]'}`}
+            >
+              {user.fullName
+                .split(' ')
+                .map((part) => part[0])
+                .slice(0, 2)
+                .join('')}
+            </button>
+            <button
+              disabled={pending}
+              onClick={() =>
+                startTransition(async () => {
+                  await logoutAction()
+                  router.push('/')
+                  router.refresh()
+                })
+              }
+              className="text-[10px] font-bold text-white/65 hover:text-white"
+            >
+              Log out
+            </button>
+          </div>
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="ml-auto grid size-10 place-items-center rounded-lg border border-white/20 xl:hidden"
+          >
+            <Icon name={mobileOpen ? 'x' : 'more'} />
+          </button>
+        </div>
+        {mobileOpen && (
+          <div className="border-t border-white/10 p-3 xl:hidden">
+            {navItems.map((item) => (
+              <button
+                key={item.label}
+                onClick={() => {
+                  setPage(item.page)
+                  setMobileOpen(false)
+                }}
+                className={`block w-full rounded-lg px-4 py-3 text-left text-sm font-semibold ${page === item.page ? 'bg-white/10 text-[#F0D08B]' : 'text-white/75'}`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+      <main>
+        {page === 'matches' && <MatchDashboard onSubmitRequest={() => setPage('create')} />}
+        {page === 'marketplace' && <Marketplace onSubmitRequest={() => setPage('create')} />}
+        {page === 'requests' && <RequestsBoard />}
+        {page === 'create' && <CreateForms initialRole={activeRole} key={activeRole} />}
+        {page === 'profile' && <Profile user={user} role={activeRole} key={activeRole} />}
+      </main>
+      <footer className="mt-16 border-t border-[#E6DFD5] py-7 text-center text-xs text-[#83796F]">
+        CropFit Agri-Market Network · Connecting Caraga growers and buyers
+      </footer>
+    </div>
+  )
+}
+
+function PageHeader({
+  eyebrow,
+  title,
+  subtitle,
+  children,
+}: {
+  eyebrow: string
+  title: string
+  subtitle: string
+  children?: React.ReactNode
+}) {
+  return (
+    <div className="mb-7 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+      <div>
+        <p className="mb-2 text-[11px] font-bold uppercase tracking-[.2em] text-[#6A8B5E]">
+          {eyebrow}
+        </p>
+        <h1 className="font-serif text-3xl font-bold tracking-tight text-[#4E382F] md:text-[38px]">
+          {title}
+        </h1>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-[#776E67]">{subtitle}</p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+const peso = (n: number) =>
+  '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const amount = (n: number) => n.toLocaleString('en-PH', { maximumFractionDigits: 3 })
+const longDate = (d: string | null) =>
+  d
+    ? new Date(`${d}T00:00:00`).toLocaleDateString('en-PH', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      })
+    : '—'
+const shortDate = (d: string | null) =>
+  d
+    ? new Date(`${d}T00:00:00`).toLocaleDateString('en-PH', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      })
+    : '—'
+const daysAgo = (stamp: string) =>
+  Math.max(0, Math.floor((Date.now() - new Date(stamp).getTime()) / 86400000))
+
+// Loads data from a server action and keeps loading / error / data state.
+function useRemote<T>(load: () => Promise<Loaded<T>>, deps: unknown[] = []) {
+  const [state, setState] = useState<{ loading: boolean; error: string; data: T | null }>({
+    loading: true,
+    error: '',
+    data: null,
+  })
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setState((current) => ({ ...current, loading: true, error: '' }))
+    load()
+      .then((res) => {
+        if (cancelled) return
+        setState(
+          res.ok
+            ? { loading: false, error: '', data: res.data }
+            : { loading: false, error: res.error, data: null },
+        )
+      })
+      .catch(() => {
+        if (!cancelled)
+          setState({ loading: false, error: 'Connection problem. Please try again.', data: null })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [tick, ...deps])
+
+  return { ...state, reload: () => setTick((t) => t + 1) }
+}
+
+function Notice({
+  tone = 'error',
+  children,
+}: {
+  tone?: 'error' | 'ok'
+  children: React.ReactNode
+}) {
+  return (
+    <p
+      className={`rounded-xl border p-3 text-xs ${
+        tone === 'ok'
+          ? 'border-[#BFD3B8] bg-[#EEF4EB] text-[#2D5A27]'
+          : 'border-[#E8C9C0] bg-[#FAECE8] text-[#8E4034]'
+      }`}
+    >
+      {children}
+    </p>
+  )
+}
+
+function LoadingBlock({ text = 'Loading…' }: { text?: string }) {
+  return <div className="p-10 text-center text-sm text-[#81776F]">{text}</div>
+}
+
+function EmptyBlock({
+  title,
+  text,
+  action,
+}: {
+  title: string
+  text: string
+  action?: { label: string; onClick: () => void }
+}) {
+  return (
+    <div className="rounded-2xl border border-dashed border-[#D8CFC4] bg-white p-10 text-center">
+      <h2 className="font-serif text-xl font-bold text-[#4B362D]">{title}</h2>
+      <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-[#776E67]">{text}</p>
+      {action && (
+        <button onClick={action.onClick} className="btn-primary mt-5 px-5">
+          {action.label}
+        </button>
+      )}
+    </div>
+  )
+}
+
+// Neutral picture used until photo upload exists (no fake photos).
+function CropArt({ className = '' }: { className?: string }) {
+  return (
+    <div
+      className={`grid place-items-center bg-[linear-gradient(135deg,#E4EFDF,#F3EBD8)] text-[#2D5A27] ${className}`}
+    >
+      <Icon name="leaf" size={40} />
+    </div>
+  )
+}
+
+function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [status, setStatus] = useState('All')
+  const [note, setNote] = useState('')
+  const [busy, startTransition] = useTransition()
+  const { loading, error, data, reload } = useRemote(
+    () => getMatchDashboardAction(selectedId),
+    [selectedId],
+  )
+
+  const matches = data?.matches ?? []
+  const countOf = (s: string) => matches.filter((m) => m.status === s).length
+  const shown = matches.filter((m) =>
+    status === 'All' ? m.status !== 'DISMISSED' : m.status === status,
+  )
+
+  const mark = (matchId: number, next: string) =>
+    startTransition(async () => {
+      const res = await setMatchStatusAction(matchId, next)
+      if (res.ok) {
+        setNote('')
+        reload()
+      } else setNote(res.error ?? 'Could not update the match.')
+    })
+
+  return (
+    <div className="mx-auto max-w-[1280px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Smart recommendations"
+        title="Your best buyer matches"
+        subtitle="Ranked by quantity, price and location, using the weighted scoring saved in the database."
+      >
+        <div className="rounded-xl border border-[#DCD4C9] bg-white px-4 py-3 text-xs text-[#746A62]">
+          <b className="text-[#2D5A27]">{matches.length}</b> compatible listings found
+        </div>
+      </PageHeader>
+
+      {loading && !data && <LoadingBlock text="Finding your matches…" />}
+      {error && <Notice>{error}</Notice>}
+      {note && <Notice>{note}</Notice>}
+
+      {data && data.requests.length === 0 && (
+        <EmptyBlock
+          title="You have no open requests yet"
+          text="Submit a crop request and CropFit will score every active listing against it."
+          action={{ label: '+ Submit a crop request', onClick: onSubmitRequest }}
+        />
+      )}
+
+      {data && data.requests.length > 0 && (
+        <>
+          <section className="mb-7 overflow-hidden rounded-2xl border border-[#E1D9CF] bg-white shadow-[0_8px_30px_rgba(77,54,42,.05)]">
+            <div className="flex flex-col gap-4 p-5 md:flex-row md:items-center">
+              <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#EEF3EA] text-[#2D5A27]">
+                <Icon name="search" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
+                  Active buyer request
+                </p>
+                <select
+                  value={data.selectedId ?? ''}
+                  onChange={(e) => setSelectedId(Number(e.target.value))}
+                  className="mt-1 w-full rounded-lg border border-[#DED6CD] bg-[#FAF8F5] px-3 py-2 text-sm font-semibold text-[#45352D]"
+                >
+                  {data.requests.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <span className="w-fit rounded-full bg-[#E2F0DD] px-3 py-1 text-[10px] font-extrabold tracking-wider text-[#2D6B29]">
+                OPEN
+              </span>
+            </div>
+            <div className="flex gap-1 border-t border-[#EEE8E0] px-5">
+              {['All', 'NEW', 'VIEWED', 'DISMISSED'].map((s) => (
+                <button
+                  onClick={() => setStatus(s)}
+                  key={s}
+                  className={`border-b-2 px-4 py-3 text-xs font-bold ${status === s ? 'border-[#2D5A27] text-[#2D5A27]' : 'border-transparent text-[#91877E]'}`}
+                >
+                  {s}
+                  {s !== 'All' && countOf(s) > 0 && (
+                    <span className="ml-1.5 rounded-full bg-[#E7B84C] px-1.5 py-0.5 text-[9px] text-[#4D382E]">
+                      {countOf(s)}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {shown.length === 0 ? (
+            <EmptyBlock
+              title="No listings fit this view"
+              text="No active listing currently meets this request's crop, quantity, price, dates and distance. New listings are scored automatically each time you open this page."
+            />
+          ) : (
+            <div className="grid gap-6 lg:grid-cols-2">
+              {shown.map((m, i) => (
+                <MatchCard
+                  key={m.matchId}
+                  item={m}
+                  rank={i + 1}
+                  busy={busy}
+                  onMark={(next) => mark(m.matchId, next)}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}
+
+function MatchCard({
+  item,
+  rank,
+  busy,
+  onMark,
+}: {
+  item: MatchItem
+  rank: number
+  busy: boolean
+  onMark: (status: string) => void
+}) {
+  const l = item.listing
+  const [contact, setContact] = useState<SellerContact | null>(null)
+  const [contactError, setContactError] = useState('')
+  const [loadingContact, startContact] = useTransition()
+
+  const connect = () =>
+    startContact(async () => {
+      const res = await getSellerContactAction(l.id)
+      if (res.ok) {
+        setContact(res.data)
+        setContactError('')
+      } else setContactError(res.error)
+    })
+
+  const bars = [item.quantityScore, item.priceScore, item.locationScore].map((v) =>
+    Math.max(0, Math.min(100, Math.round(v))),
+  )
+
+  return (
+    <article
+      className={`group overflow-hidden rounded-2xl border bg-white transition hover:-translate-y-0.5 hover:shadow-xl ${rank === 1 ? 'border-[#B9CDAF] shadow-[0_8px_32px_rgba(45,90,39,.1)]' : 'border-[#E4DCD2]'}`}
+    >
+      <div className="relative h-40 overflow-hidden">
+        <CropArt className="h-full w-full" />
+        <span
+          className={`absolute right-4 top-4 rounded-full px-3 py-1.5 text-xs font-extrabold text-white shadow ${rank === 1 ? 'bg-[#2D5A27]' : 'bg-[#745245]'}`}
+        >
+          {item.score.toFixed(1)}% Match
+        </span>
+        <p className="absolute bottom-3 left-5 text-[11px] font-bold uppercase tracking-widest text-[#5C6B55]">
+          Recommended listing #{rank} · {item.status}
+        </p>
+      </div>
+      <div className="p-5">
+        <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{l.title}</h2>
+        <p className="mt-1 text-sm font-semibold text-[#5E554F]">
+          {l.sellerName}{' '}
+          <span className="ml-1 text-[9px] font-bold tracking-wider text-[#7C9872]">
+            · {l.sellerType}
+          </span>
+        </p>
+        <div className="mt-4 flex items-center gap-2 text-xs text-[#776E67]">
+          <Icon name="map" size={16} className="text-[#8A674F]" />
+          {l.place} <span className="text-[#ACA299]">·</span>{' '}
+          <b className="text-[#2D5A27]">
+            {item.distanceKm !== null ? `${item.distanceKm.toFixed(1)} km away` : 'Distance not available'}
+          </b>
+        </div>
+        <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-[#FAF8F5] p-4">
+          <div>
+            <p className="flex items-center gap-2 text-[11px] font-bold text-[#534A44]">
+              <Icon name="box" size={15} />
+              {amount(l.quantity)} {l.unitCode} available
+            </p>
+            <p className="mt-1 pl-6 text-[10px] text-[#938980]">
+              {l.minOrder !== null ? `Min order: ${amount(l.minOrder)} ${l.unitCode}` : 'No minimum order'}
+            </p>
+          </div>
+          <div className="border-l border-[#E4DDD4] pl-4">
+            <p className="text-xl font-extrabold text-[#2D5A27]">
+              {peso(l.price)}{' '}
+              <span className="text-[11px] font-medium text-[#837A72]">/ {l.unitCode}</span>
+            </p>
+            <p className="mt-1 text-[10px] text-[#938980]">Seller&apos;s asking price</p>
+          </div>
+        </div>
+        <p className="mt-4 flex items-center gap-2 text-xs text-[#776E67]">
+          <Icon name="calendar" size={15} className="text-[#8A674F]" /> Available{' '}
+          {shortDate(l.availableFrom)}
+          {l.availableUntil ? ` – ${shortDate(l.availableUntil)}` : ' onwards'}
+        </p>
+        <div className="my-5 border-t border-[#EEE9E3] pt-4">
+          <div className="mb-3 flex justify-between">
+            <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#81766D]">
+              Score breakdown
+            </p>
+            <p className="text-[10px] text-[#A0968E]">Quantity 35% · Price 35% · Location 30%</p>
+          </div>
+          {['Quantity', 'Price', 'Location'].map((x, i) => (
+            <div
+              key={x}
+              className="mb-2 grid grid-cols-[58px_1fr_36px] items-center gap-2 text-[10px]"
+            >
+              <span>{x}</span>
+              <span className="h-1.5 overflow-hidden rounded-full bg-[#ECE6DE]">
+                <span
+                  className="block h-full rounded-full bg-[#72966A]"
+                  style={{ width: `${bars[i]}%` }}
+                />
+              </span>
+              <b>{bars[i]}%</b>
+            </div>
+          ))}
+        </div>
+
+        {contact && (
+          <div className="mb-4 rounded-xl border border-[#DED6CD] bg-[#FAF8F5] p-3 text-xs text-[#4C423B]">
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#8F857C]">Seller contact</p>
+            <p className="mt-1 font-bold">{contact.displayName}</p>
+            <p>
+              {contact.fullName} · {contact.phone || 'No phone number'}
+            </p>
+          </div>
+        )}
+        {contactError && (
+          <div className="mb-4">
+            <Notice>{contactError}</Notice>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            disabled={busy || item.status === 'VIEWED'}
+            onClick={() => onMark('VIEWED')}
+            className="btn-secondary flex-1"
+          >
+            <Icon name="eye" size={15} /> {item.status === 'VIEWED' ? 'Viewed' : 'Mark viewed'}
+          </button>
+          <button disabled={loadingContact} onClick={connect} className="btn-primary flex-[1.2]">
+            <Icon name="message" size={15} /> {loadingContact ? 'Loading…' : contact ? 'Contact shown' : 'Connect'}
+          </button>
+          <button
+            disabled={busy || item.status === 'DISMISSED'}
+            onClick={() => onMark('DISMISSED')}
+            className="grid size-10 place-items-center rounded-lg border border-[#DED5CB] text-[#897E75] hover:bg-[#F5F1EC]"
+            title="Dismiss"
+          >
+            <Icon name="x" size={16} />
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
+  const { loading, error, data, reload } = useRemote(() => getMarketplaceAction())
+  const [selected, setSelected] = useState<MarketListing | null>(null)
+  const [query, setQuery] = useState('')
+  const [filters, setFilters] = useState(true)
+  const [cats, setCats] = useState<string[]>([])
+  const [units, setUnits] = useState<string[]>([])
+  const [province, setProvince] = useState('')
+  const [maxPrice, setMaxPrice] = useState('')
+  const [sort, setSort] = useState<'new' | 'low' | 'high'>('new')
+
+  const all = data ?? []
+  const categories = [...new Set(all.map((l) => l.category).filter(Boolean))].sort()
+  const provinces = [...new Set(all.map((l) => l.province).filter(Boolean))].sort()
+  const unitCodes = [...new Set(all.map((l) => l.unitCode).filter(Boolean))].sort()
+  const toggle = (list: string[], value: string) =>
+    list.includes(value) ? list.filter((x) => x !== value) : [...list, value]
+  const limit = maxPrice === '' ? null : Number(maxPrice)
+
+  const filtered = all.filter(
+    (l) =>
+      (l.title + ' ' + l.crop).toLowerCase().includes(query.toLowerCase()) &&
+      (cats.length === 0 || cats.includes(l.category)) &&
+      (units.length === 0 || units.includes(l.unitCode)) &&
+      (province === '' || l.province === province) &&
+      (limit === null || Number.isNaN(limit) || l.price <= limit),
+  )
+  const shown =
+    sort === 'new'
+      ? filtered
+      : [...filtered].sort((a, b) => (sort === 'low' ? a.price - b.price : b.price - a.price))
+
+  const reset = () => {
+    setQuery('')
+    setCats([])
+    setUnits([])
+    setProvince('')
+    setMaxPrice('')
+  }
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Caraga harvest exchange"
+        title="Explore the marketplace"
+        subtitle="Active crop listings posted by sellers in the region."
+      >
+        <div className="flex gap-2">
+          <div className="flex w-64 items-center gap-2 rounded-xl border border-[#DDD5CB] bg-white px-3">
+            <Icon name="search" size={17} className="text-[#8C837B]" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full bg-transparent py-3 text-sm outline-none"
+              placeholder="Search crops..."
+            />
+          </div>
+          <button
+            onClick={() => setFilters(!filters)}
+            className="grid size-11 place-items-center rounded-xl border border-[#DDD5CB] bg-white text-[#5C4033] lg:hidden"
+          >
+            <Icon name="filter" />
+          </button>
+        </div>
+      </PageHeader>
+      <div className="flex gap-7">
+        {filters && (
+          <aside className="absolute z-20 w-[260px] rounded-2xl border border-[#E3DBD1] bg-white p-5 shadow-xl lg:static lg:block lg:shrink-0 lg:shadow-none">
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="font-serif text-lg font-bold text-[#4B362D]">Refine listings</h2>
+              <button onClick={() => setFilters(false)} className="lg:hidden">
+                <Icon name="x" />
+              </button>
+              <button
+                onClick={reset}
+                className="hidden text-[10px] font-bold text-[#6C8B62] lg:block"
+              >
+                RESET
+              </button>
+            </div>
+            <FilterGroup title="Crop category">
+              {categories.length === 0 && <p className="text-xs text-[#938980]">No categories yet</p>}
+              {categories.map((x) => (
+                <label key={x} className="check-row">
+                  <input
+                    type="checkbox"
+                    checked={cats.includes(x)}
+                    onChange={() => setCats(toggle(cats, x))}
+                  />
+                  <span>{x}</span>
+                  <em>{all.filter((l) => l.category === x).length}</em>
+                </label>
+              ))}
+            </FilterGroup>
+            <FilterGroup title="Location">
+              <select
+                className="field-sm"
+                value={province}
+                onChange={(e) => setProvince(e.target.value)}
+              >
+                <option value="">All provinces</option>
+                {provinces.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            </FilterGroup>
+            <FilterGroup title="Unit type">
+              <div className="flex flex-wrap gap-1.5">
+                {unitCodes.map((x) => (
+                  <button
+                    key={x}
+                    onClick={() => setUnits(toggle(units, x))}
+                    className={`rounded-full border px-3 py-1.5 text-[10px] font-bold ${units.includes(x) ? 'border-[#2D5A27] bg-[#EDF3EA] text-[#2D5A27]' : 'border-[#E2DBD2] text-[#7F756D]'}`}
+                  >
+                    {x}
+                  </button>
+                ))}
+              </div>
+            </FilterGroup>
+            <FilterGroup title="Maximum price per unit">
+              <div className="flex items-center rounded-lg border border-[#DED6CD] px-3">
+                <span className="text-sm font-bold text-[#5C4033]">₱</span>
+                <input
+                  type="number"
+                  min="0"
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(e.target.value)}
+                  className="w-full px-2 py-2 text-sm outline-none"
+                  placeholder="Any price"
+                />
+              </div>
+            </FilterGroup>
+          </aside>
+        )}
+        <section className="min-w-0 flex-1">
+          <div className="mb-4 flex items-center justify-between">
+            <p className="text-xs text-[#81776F]">
+              <b className="text-[#413832]">{shown.length} listings</b> available
+            </p>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as 'new' | 'low' | 'high')}
+              className="rounded-lg border border-[#DDD5CB] bg-white px-3 py-2 text-xs font-semibold"
+            >
+              <option value="new">Newest first</option>
+              <option value="low">Price: Low to high</option>
+              <option value="high">Price: High to low</option>
+            </select>
+          </div>
+          {loading && !data && <LoadingBlock text="Loading listings…" />}
+          {error && (
+            <div className="mb-4">
+              <Notice>{error}</Notice>
+              <button onClick={reload} className="btn-secondary mt-3 px-4">
+                Try again
+              </button>
+            </div>
+          )}
+          {data && shown.length === 0 && (
+            <EmptyBlock
+              title="No listings found"
+              text={
+                all.length === 0
+                  ? 'No seller has published an active listing yet.'
+                  : 'Nothing matches your filters. Try resetting them.'
+              }
+            />
+          )}
+          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((l) => (
+              <ListingCard key={l.id} item={l} onClick={() => setSelected(l)} />
+            ))}
+          </div>
+        </section>
+      </div>
+      {selected && (
+        <ListingDrawer
+          item={selected}
+          onClose={() => setSelected(null)}
+          onSubmitRequest={onSubmitRequest}
+        />
+      )}
+    </div>
+  )
+}
+
+function FilterGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="border-t border-[#EEE9E3] py-5 first:border-0 first:pt-0">
+      <h3 className="mb-3 text-[10px] font-extrabold uppercase tracking-[.15em] text-[#675B52]">
+        {title}
+      </h3>
+      <div className="space-y-2">{children}</div>
+    </div>
+  )
+}
+
+function ListingCard({ item, onClick }: { item: MarketListing; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="group overflow-hidden rounded-2xl border border-[#E3DBD1] bg-white text-left transition hover:-translate-y-1 hover:shadow-[0_14px_35px_rgba(77,54,42,.12)]"
+    >
+      <div className="relative h-45 overflow-hidden">
+        <CropArt className="h-full w-full" />
+        <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[9px] font-extrabold tracking-wide text-[#5C4033] backdrop-blur">
+          {item.category}
+        </span>
+      </div>
+      <div className="p-4">
+        <p className="text-[10px] font-bold uppercase tracking-wider text-[#78906F]">
+          {item.sellerType}
+        </p>
+        <h3 className="mt-1 font-serif text-xl font-bold text-[#4B362D]">{item.title}</h3>
+        <p className="mt-3 text-xl font-extrabold text-[#2D5A27]">
+          {peso(item.price)}
+          <span className="text-[11px] font-medium text-[#81776F]"> / {item.unitCode}</span>
+        </p>
+        <div className="mt-4 flex items-center justify-between border-t border-[#EEE8E1] pt-3 text-[10px] text-[#7C736B]">
+          <span className="flex items-center gap-1 truncate">
+            <Icon name="map" size={12} />
+            {item.place}
+          </span>
+          <span className="font-bold">
+            {amount(item.quantity)} {item.unitCode}
+          </span>
+        </div>
+      </div>
+    </button>
+  )
+}
+
+function ListingDrawer({
+  item,
+  onClose,
+  onSubmitRequest,
+}: {
+  item: MarketListing
+  onClose: () => void
+  onSubmitRequest: () => void
+}) {
+  const [contact, setContact] = useState<SellerContact | null>(null)
+  const [contactError, setContactError] = useState('')
+  const [loadingContact, startContact] = useTransition()
+  const [matchOpen, setMatchOpen] = useState(false)
+  const [requests, setRequests] = useState<OpenRequest[] | null>(null)
+  const [requestId, setRequestId] = useState('')
+  const [outcome, setOutcome] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [matching, startMatch] = useTransition()
+
+  const loadContact = () =>
+    startContact(async () => {
+      const res = await getSellerContactAction(item.id)
+      if (res.ok) {
+        setContact(res.data)
+        setContactError('')
+      } else setContactError(res.error)
+    })
+
+  const openMatch = async () => {
+    setMatchOpen(true)
+    if (requests) return
+    const res = await getMyOpenRequestsAction()
+    if (res.ok) {
+      setRequests(res.data)
+      setRequestId(res.data[0] ? String(res.data[0].id) : '')
+    } else setOutcome({ tone: 'error', text: res.error })
+  }
+
+  const runMatch = () =>
+    startMatch(async () => {
+      const res = await requestMatchAction(item.id, Number(requestId))
+      if (!res.ok) setOutcome({ tone: 'error', text: res.error ?? 'Could not run the matching.' })
+      else if (res.matched)
+        setOutcome({
+          tone: 'ok',
+          text: `Match saved. This listing scored ${(res.score ?? 0).toFixed(1)}% for your request. Open "Recommended Matches" to see it.`,
+        })
+      else
+        setOutcome({
+          tone: 'error',
+          text: 'This listing does not fit that request (crop, quantity, price, dates or distance).',
+        })
+    })
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex justify-end bg-[#34251e]/45 backdrop-blur-[2px]"
+      onClick={onClose}
+    >
+      <aside
+        onClick={(e) => e.stopPropagation()}
+        className="h-full w-full max-w-[560px] overflow-y-auto bg-[#FAF8F5] shadow-2xl"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E4DDD4] bg-[#FAF8F5]/95 px-6 py-4 backdrop-blur">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#7A926F]">
+              Listing details
+            </p>
+            <h2 className="font-serif text-xl font-bold text-[#4B362D]">{item.title}</h2>
+          </div>
+          <button
+            onClick={onClose}
+            className="grid size-9 place-items-center rounded-full border border-[#DED6CD]"
+          >
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="p-6">
+          <CropArt className="h-56 w-full rounded-2xl" />
+          <div className="mt-7 flex justify-between">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A926F]">
+                {item.category}
+              </p>
+              <h3 className="mt-1 font-serif text-2xl font-bold text-[#4B362D]">{item.crop}</h3>
+            </div>
+            <p className="text-2xl font-extrabold text-[#2D5A27]">
+              {peso(item.price)}
+              <span className="block text-right text-[11px] font-medium text-[#81776F]">
+                per {item.unitName || item.unitCode}
+              </span>
+            </p>
+          </div>
+          <p className="mt-5 text-sm leading-7 text-[#6F665F]">
+            {item.description || 'The seller did not add a description.'}
+          </p>
+          <div className="my-6 grid grid-cols-2 gap-3">
+            <InfoBox label="Available stock" value={`${amount(item.quantity)} ${item.unitCode}`} />
+            <InfoBox
+              label="Minimum order"
+              value={item.minOrder !== null ? `${amount(item.minOrder)} ${item.unitCode}` : 'None'}
+            />
+            <InfoBox label="Available from" value={longDate(item.availableFrom)} />
+            <InfoBox label="Until" value={item.availableUntil ? longDate(item.availableUntil) : 'Open'} />
+          </div>
+          <div className="rounded-xl border border-[#DED6CD] bg-white p-4">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">Seller</p>
+            <div className="mt-3 flex items-center gap-3">
+              <span className="grid size-11 place-items-center rounded-full bg-[#E4EFDF] font-bold text-[#2D5A27]">
+                {item.sellerName
+                  .split(' ')
+                  .map((x) => x[0])
+                  .slice(0, 2)
+                  .join('')}
+              </span>
+              <div>
+                <b className="text-sm text-[#4B3B33]">{item.sellerName}</b>
+                <p className="text-[11px] text-[#7D746C]">
+                  {item.sellerType} · {item.place}
+                </p>
+              </div>
+            </div>
+            {contact && (
+              <p className="mt-3 border-t border-[#EEE8E1] pt-3 text-xs text-[#4C423B]">
+                <b>{contact.fullName}</b> · {contact.phone || 'No phone number'}
+              </p>
+            )}
+          </div>
+
+          {contactError && (
+            <div className="mt-4">
+              <Notice>{contactError}</Notice>
+            </div>
+          )}
+
+          {matchOpen && (
+            <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
+                Match this listing with one of your requests
+              </p>
+              {requests === null && !outcome && <p className="mt-3 text-xs text-[#81776F]">Loading…</p>}
+              {requests !== null && requests.length === 0 && (
+                <div className="mt-3 text-xs text-[#6F665F]">
+                  <p>You have no open requests yet.</p>
+                  <button onClick={onSubmitRequest} className="btn-primary mt-3 px-4">
+                    + Submit a crop request
+                  </button>
+                </div>
+              )}
+              {requests !== null && requests.length > 0 && (
+                <div className="mt-3 flex flex-col gap-3">
+                  <select
+                    value={requestId}
+                    onChange={(e) => setRequestId(e.target.value)}
+                    className="w-full rounded-lg border border-[#DED6CD] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold"
+                  >
+                    {requests.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                  <button disabled={matching || !requestId} onClick={runMatch} className="btn-primary">
+                    {matching ? 'Matching…' : 'Check fit and save match'}
+                  </button>
+                </div>
+              )}
+              {outcome && (
+                <div className="mt-3">
+                  <Notice tone={outcome.tone}>{outcome.text}</Notice>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="sticky bottom-0 mt-6 flex gap-3 bg-[#FAF8F5] py-3">
+            <button disabled={loadingContact} onClick={loadContact} className="btn-secondary flex-1">
+              <Icon name="message" size={16} /> {loadingContact ? 'Loading…' : 'Contact seller'}
+            </button>
+            <button onClick={openMatch} className="btn-primary flex-1">
+              Request match <Icon name="arrow" size={16} />
+            </button>
+          </div>
+        </div>
+      </aside>
+    </div>
+  )
+}
+
+function InfoBox({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-[#F0ECE6] p-3">
+      <p className="text-[9px] font-bold uppercase tracking-wider text-[#8F857C]">{label}</p>
+      <p className="mt-1 text-xs font-bold text-[#4C423B]">{value}</p>
+    </div>
+  )
+}
+
+function RequestsBoard() {
+  const { loading, error, data, reload } = useRemote(() => getBuyerRequestsAction())
+  const requests = data ?? []
+
+  return (
+    <div className="mx-auto max-w-[1200px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Open demand"
+        title="Active buyer requests"
+        subtitle="Find buyers looking for what you grow, and see which of your active listings fit their request."
+      >
+        <div className="rounded-xl border border-[#DCD4C9] bg-white px-4 py-3 text-xs text-[#746A62]">
+          <b className="text-[#2D5A27]">{requests.length}</b> open requests
+        </div>
+      </PageHeader>
+      {loading && !data && <LoadingBlock text="Loading buyer requests…" />}
+      {error && (
+        <div className="mb-4">
+          <Notice>{error}</Notice>
+          <button onClick={reload} className="btn-secondary mt-3 px-4">
+            Try again
+          </button>
+        </div>
+      )}
+      {data && requests.length === 0 && (
+        <EmptyBlock
+          title="No open buyer requests"
+          text="When buyers submit requests, they will appear here."
+        />
+      )}
+      <div className="space-y-4">
+        {requests.map((r) => (
+          <BuyerRequestCard key={r.id} r={r} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function BuyerRequestCard({ r }: { r: BuyerRequestView }) {
+  const [fit, setFit] = useState<FitItem[] | null>(null)
+  const [fitError, setFitError] = useState('')
+  const [pending, startTransition] = useTransition()
+  const age = daysAgo(r.createdAt)
+
+  const check = () =>
+    startTransition(async () => {
+      const res = await getSellerFitAction(r.id)
+      if (res.ok) {
+        setFit(res.data)
+        setFitError('')
+      } else setFitError(res.error)
+    })
+
+  return (
+    <article className="overflow-hidden rounded-2xl border border-[#E3DBD1] bg-white transition hover:border-[#BCCDB4] hover:shadow-lg">
+      <div className="grid md:grid-cols-[1fr_210px]">
+        <div className="p-5 md:p-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#E5F0E1] px-2.5 py-1 text-[9px] font-extrabold tracking-wider text-[#2D6B29]">
+              OPEN
+            </span>
+            <span className="text-[10px] text-[#948A82]">
+              {age === 0 ? 'Posted today' : `Posted ${age} day${age === 1 ? '' : 's'} ago`}
+            </span>
+          </div>
+          <div className="mt-3 flex flex-col justify-between gap-4 sm:flex-row">
+            <div>
+              <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{r.crop}</h2>
+              <p className="mt-1 text-sm font-semibold text-[#665A52]">
+                {r.buyerName} <span className="text-[9px] font-bold text-[#7A936F]">· {r.buyerType}</span>
+              </p>
+            </div>
+            <div className="sm:text-right">
+              <p className="text-[10px] font-bold uppercase tracking-wider text-[#8D837B]">
+                Maximum budget
+              </p>
+              <p className="mt-1 text-lg font-extrabold text-[#2D5A27]">
+                {peso(r.budget)} / {r.unitCode}
+              </p>
+            </div>
+          </div>
+          <div className="mt-5 grid grid-cols-2 gap-4 border-y border-[#EEE8E1] py-4 sm:grid-cols-4">
+            <ReqStat
+              icon="box"
+              label="Quantity needed"
+              value={`${amount(r.quantity)} ${r.unitCode}`}
+              sub={r.minQuantity !== null ? `Min ${amount(r.minQuantity)} ${r.unitCode}` : undefined}
+            />
+            <ReqStat
+              icon="map"
+              label="Delivery to"
+              value={r.place}
+              sub={r.maxDistanceKm !== null ? `Within ${amount(r.maxDistanceKm)} km` : undefined}
+            />
+            <ReqStat icon="calendar" label="Needed by" value={shortDate(r.neededBy)} />
+            <div>
+              <p className="text-[9px] font-bold uppercase tracking-wider text-[#958A81]">
+                Buyer note
+              </p>
+              <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#61574F]">
+                {r.notes ? `“${r.notes}”` : '—'}
+              </p>
+            </div>
+          </div>
+          {fitError && (
+            <div className="mt-4">
+              <Notice>{fitError}</Notice>
+            </div>
+          )}
+          {fit && (
+            <div className="mt-4 rounded-xl bg-[#F7F4EF] p-3 text-xs text-[#4C423B]">
+              {fit.length === 0 ? (
+                <p>None of your active listings fit this request.</p>
+              ) : (
+                <ul className="space-y-1">
+                  {fit.map((f) => (
+                    <li key={f.listingId} className="flex justify-between gap-3">
+                      <span className="font-semibold">{f.title}</span>
+                      <b className="text-[#2D5A27]">{f.score.toFixed(1)}% fit</b>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="flex flex-row items-center justify-between gap-4 border-t border-[#E9E2DA] bg-[#F7F4EF] p-5 md:flex-col md:justify-center md:border-l md:border-t-0">
+          <div className="text-center">
+            <p className="text-2xl font-extrabold text-[#5C4033]">{r.fittingListings}</p>
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C8178]">
+              of your listings fit
+            </p>
+          </div>
+          <button disabled={pending} onClick={check} className="btn-primary whitespace-nowrap">
+            {pending ? 'Checking…' : 'Show my fitting listings'} <Icon name="arrow" size={15} />
+          </button>
+        </div>
+      </div>
+    </article>
+  )
+}
+
+function ReqStat({
+  icon,
+  label,
+  value,
+  sub,
+}: {
+  icon: IconName
+  label: string
+  value: string
+  sub?: string
+}) {
+  return (
+    <div className="flex gap-2">
+      <Icon name={icon} size={16} className="mt-0.5 text-[#8A674F]" />
+      <div>
+        <p className="text-[9px] font-bold uppercase tracking-wider text-[#958A81]">{label}</p>
+        <p className="mt-1 text-xs font-bold text-[#4C423B]">{value}</p>
+        {sub && <p className="mt-0.5 text-[10px] text-[#8B8178]">{sub}</p>}
+      </div>
+    </div>
+  )
+}
+
+function CreateForms({ initialRole = 'SELLER' }: { initialRole?: 'SELLER' | 'BUYER' }) {
+  const [tab, setTab] = useState<'seller' | 'buyer'>(initialRole === 'SELLER' ? 'seller' : 'buyer')
+  return (
+    <div className="mx-auto max-w-[880px] px-5 py-9">
+      <PageHeader
+        eyebrow="Create an opportunity"
+        title={tab === 'seller' ? 'Post your harvest' : 'Tell sellers what you need'}
+        subtitle={
+          tab === 'seller'
+            ? 'Share accurate crop details to find serious buyers faster.'
+            : 'Create a buyer request and let CropFit find the best nearby listings.'
+        }
+      />
+      <div className="overflow-hidden rounded-2xl border border-[#DED6CC] bg-white shadow-[0_12px_40px_rgba(77,54,42,.08)]">
+        <div className="grid grid-cols-2 border-b border-[#E6DFD6] bg-[#F5F1EC] p-2">
+          <button
+            onClick={() => setTab('seller')}
+            className={`rounded-xl py-3 text-sm font-bold transition ${tab === 'seller' ? 'bg-white text-[#2D5A27] shadow-sm' : 'text-[#897E75]'}`}
+          >
+            Seller · Post Crop Listing
+          </button>
+          <button
+            onClick={() => setTab('buyer')}
+            className={`rounded-xl py-3 text-sm font-bold transition ${tab === 'buyer' ? 'bg-white text-[#2D5A27] shadow-sm' : 'text-[#897E75]'}`}
+          >
+            Buyer · Submit Request
+          </button>
+        </div>
+        {tab === 'seller' ? <SellerForm /> : <BuyerForm />}
+      </div>
+    </div>
+  )
+}
+
+function SellerForm() {
+  const [catalog, setCatalog] = useState<CatalogData | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [form, setForm] = useState<Record<string, string>>({})
+  const [result, setResult] = useState<ListingState | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  useEffect(() => {
+    let cancelled = false
+    getCatalogAction()
+      .then((data) => {
+        if (cancelled) return
+        if (data) setCatalog(data)
+        else setLoadFailed(true)
+      })
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const setMany = (patch: Record<string, string>) => setForm((c) => ({ ...c, ...patch }))
+  const set = (key: string, value: string) => setMany({ [key]: value })
+
+  const crops = catalog?.crops ?? []
+  const locations = catalog?.locations ?? []
+  const selectedCrop = crops.find((c) => String(c.id) === form.cropTypeId)
+  const categories = [...new Set(crops.map((c) => c.category))]
+  const regionName = locations.find((l) => l.type === 'REGION')?.name ?? 'Caraga (Region XIII)'
+  const provinces = locations.filter((l) => l.type === 'PROVINCE')
+  const cities = locations.filter((l) => String(l.parentId) === form.provinceId)
+  const barangays = locations.filter((l) => String(l.parentId) === form.cityId)
+
+  const submit = (status: 'DRAFT' | 'ACTIVE') => {
+    setResult(null)
+    startTransition(async () => {
+      const res = await createListingAction({
+        ...form,
+        locationId: form.barangayId ?? '',
+        status,
+      })
+      setResult(res)
+      if (res.ok) setForm({})
+    })
+  }
+
+  const message = result?.error ?? Object.values(result?.fieldErrors ?? {})[0]
+
+  return (
+    <form
+      className="p-6 md:p-8"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit('ACTIVE')
+      }}
+    >
+      {loadFailed && (
+        <p className="mb-5 rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
+          Could not load crops and locations. Refresh the page and try again.
+        </p>
+      )}
+
+      <FormSection n="01" title="Crop basics">
+        <Field label="Listing title" wide>
+          <input
+            value={form.title ?? ''}
+            onChange={(e) => set('title', e.target.value)}
+            placeholder="e.g. Fresh Palay – Ampayon"
+          />
+        </Field>
+        <Field label="Crop type">
+          <select
+            value={form.cropTypeId ?? ''}
+            onChange={(e) => setMany({ cropTypeId: e.target.value, unitId: '' })}
+          >
+            <option value="">Select a crop type</option>
+            {categories.map((category) => (
+              <optgroup key={category} label={category}>
+                {crops
+                  .filter((c) => c.category === category)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
+        <Field label="Selling unit">
+          <select
+            value={form.unitId ?? ''}
+            onChange={(e) => set('unitId', e.target.value)}
+            disabled={!selectedCrop}
+          >
+            <option value="">{selectedCrop ? 'Select a unit' : 'Choose a crop first'}</option>
+            {(selectedCrop?.units ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.code})
+              </option>
+            ))}
+          </select>
+        </Field>
+      </FormSection>
+
+      <FormSection n="02" title="Quantity & pricing">
+        <Field label="Quantity available">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.quantity ?? ''}
+            onChange={(e) => set('quantity', e.target.value)}
+            placeholder="120"
+          />
+        </Field>
+        <Field label="Minimum order quantity">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.minOrder ?? ''}
+            onChange={(e) => set('minOrder', e.target.value)}
+            placeholder="5"
+          />
+        </Field>
+        <Field label="Price per unit (₱)">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.price ?? ''}
+            onChange={(e) => set('price', e.target.value)}
+            placeholder="1150.00"
+          />
+        </Field>
+      </FormSection>
+
+      <FormSection n="03" title="Location & availability">
+        <Field label="Region">
+          <select disabled value="region">
+            <option value="region">{regionName}</option>
+          </select>
+        </Field>
+        <Field label="Province">
+          <select
+            value={form.provinceId ?? ''}
+            onChange={(e) => setMany({ provinceId: e.target.value, cityId: '', barangayId: '' })}
+          >
+            <option value="">Select province</option>
+            {provinces.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="City / Municipality">
+          <select
+            value={form.cityId ?? ''}
+            onChange={(e) => setMany({ cityId: e.target.value, barangayId: '' })}
+            disabled={!form.provinceId}
+          >
+            <option value="">Select city / municipality</option>
+            {cities.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Barangay">
+          <select
+            value={form.barangayId ?? ''}
+            onChange={(e) => set('barangayId', e.target.value)}
+            disabled={!form.cityId}
+          >
+            <option value="">Select barangay</option>
+            {barangays.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Available from">
+          <input
+            type="date"
+            value={form.availableFrom ?? ''}
+            onChange={(e) => set('availableFrom', e.target.value)}
+          />
+        </Field>
+        <Field label="Available until">
+          <input
+            type="date"
+            value={form.availableUntil ?? ''}
+            onChange={(e) => set('availableUntil', e.target.value)}
+          />
+        </Field>
+      </FormSection>
+
+      <FormSection n="04" title="Story & photos">
+        <Field label="Description" wide>
+          <textarea
+            rows={4}
+            value={form.description ?? ''}
+            onChange={(e) => set('description', e.target.value)}
+            placeholder="Describe the quality, harvest method, handling, and pickup details..."
+          />
+        </Field>
+        <div className="col-span-full">
+          <p className="form-label">Listing images</p>
+          <div className="mt-2 rounded-xl border border-dashed border-[#BFB3A8] bg-[#FAF8F5] p-5 text-center text-xs text-[#81766D]">
+            <Icon name="upload" />
+            <p className="mt-2 font-bold">Photo upload is not available yet</p>
+            <p className="mt-1 text-[10px]">Your listing will show a crop placeholder instead.</p>
+          </div>
+        </div>
+      </FormSection>
+
+      {message && (
+        <p
+          className={`mb-5 rounded-xl border p-3 text-xs ${
+            result?.ok
+              ? 'border-[#BFD3B8] bg-[#EEF4EB] text-[#2D5A27]'
+              : 'border-[#E8C9C0] bg-[#FAECE8] text-[#8E4034]'
+          }`}
+        >
+          {message}
+        </p>
+      )}
+      {result?.ok && (
+        <p className="mb-5 rounded-xl border border-[#BFD3B8] bg-[#EEF4EB] p-3 text-xs text-[#2D5A27]">
+          Listing saved (number {result.listingId}).
+        </p>
+      )}
+
+      <div className="flex justify-end gap-3 border-t border-[#ECE6DF] pt-6">
+        <button
+          type="button"
+          disabled={pending || !catalog}
+          onClick={() => submit('DRAFT')}
+          className="btn-secondary px-5"
+        >
+          Save as DRAFT
+        </button>
+        <button type="submit" disabled={pending || !catalog} className="btn-primary px-5">
+          {pending ? 'Saving…' : 'Publish ACTIVE listing'} <Icon name="arrow" size={15} />
+        </button>
+      </div>
+    </form>
+  )
+}
+
+function BuyerForm() {
+  const [catalog, setCatalog] = useState<CatalogData | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [form, setForm] = useState<Record<string, string>>({})
+  const [result, setResult] = useState<ActionState | null>(null)
+  const [pending, startTransition] = useTransition()
+
+  useEffect(() => {
+    let cancelled = false
+    getCatalogAction()
+      .then((data) => {
+        if (cancelled) return
+        if (data) setCatalog(data)
+        else setLoadFailed(true)
+      })
+      .catch(() => {
+        if (!cancelled) setLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const setMany = (patch: Record<string, string>) => setForm((c) => ({ ...c, ...patch }))
+  const set = (key: string, value: string) => setMany({ [key]: value })
+
+  const crops = catalog?.crops ?? []
+  const locations = catalog?.locations ?? []
+  const selectedCrop = crops.find((c) => String(c.id) === form.cropTypeId)
+  const categories = [...new Set(crops.map((c) => c.category))]
+  const regionName = locations.find((l) => l.type === 'REGION')?.name ?? 'Caraga (Region XIII)'
+  const provinces = locations.filter((l) => l.type === 'PROVINCE')
+  const cities = locations.filter((l) => String(l.parentId) === form.provinceId)
+  const barangays = locations.filter((l) => String(l.parentId) === form.cityId)
+  const distance = form.maxDistance ?? '50'
+
+  const submit = () => {
+    setResult(null)
+    startTransition(async () => {
+      const res = await createRequestAction({
+        ...form,
+        maxDistance: distance,
+        locationId: form.barangayId ?? '',
+      })
+      setResult(res)
+      if (res.ok) setForm({})
+    })
+  }
+
+  const problem = result && !result.ok ? (result.error ?? Object.values(result.fieldErrors ?? {})[0]) : null
+
+  return (
+    <form
+      className="p-6 md:p-8"
+      onSubmit={(e) => {
+        e.preventDefault()
+        submit()
+      }}
+    >
+      {loadFailed && (
+        <div className="mb-5">
+          <Notice>Could not load crops and locations. Refresh the page and try again.</Notice>
+        </div>
+      )}
+
+      <FormSection n="01" title="What do you need?">
+        <Field label="Crop type">
+          <select
+            value={form.cropTypeId ?? ''}
+            onChange={(e) => setMany({ cropTypeId: e.target.value, unitId: '' })}
+          >
+            <option value="">Choose crop type</option>
+            {categories.map((category) => (
+              <optgroup key={category} label={category}>
+                {crops
+                  .filter((c) => c.category === category)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+              </optgroup>
+            ))}
+          </select>
+        </Field>
+        <Field label="Unit">
+          <select
+            value={form.unitId ?? ''}
+            onChange={(e) => set('unitId', e.target.value)}
+            disabled={!selectedCrop}
+          >
+            <option value="">{selectedCrop ? 'Select a unit' : 'Choose a crop first'}</option>
+            {(selectedCrop?.units ?? []).map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} ({u.code})
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Quantity needed">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.quantity ?? ''}
+            onChange={(e) => set('quantity', e.target.value)}
+            placeholder="100"
+          />
+        </Field>
+        <Field label="Minimum quantity acceptable">
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.minQuantity ?? ''}
+            onChange={(e) => set('minQuantity', e.target.value)}
+            placeholder="50"
+          />
+        </Field>
+        <Field label="Maximum budget per unit (₱)" wide>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={form.budget ?? ''}
+            onChange={(e) => set('budget', e.target.value)}
+            placeholder="1200.00"
+          />
+        </Field>
+      </FormSection>
+
+      <FormSection n="02" title="Delivery details">
+        <Field label="Delivery region">
+          <select disabled value="region">
+            <option value="region">{regionName}</option>
+          </select>
+        </Field>
+        <Field label="Province">
+          <select
+            value={form.provinceId ?? ''}
+            onChange={(e) => setMany({ provinceId: e.target.value, cityId: '', barangayId: '' })}
+          >
+            <option value="">Select province</option>
+            {provinces.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="City / Municipality">
+          <select
+            value={form.cityId ?? ''}
+            onChange={(e) => setMany({ cityId: e.target.value, barangayId: '' })}
+            disabled={!form.provinceId}
+          >
+            <option value="">Select city / municipality</option>
+            {cities.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Barangay (used to measure distance)">
+          <select
+            value={form.barangayId ?? ''}
+            onChange={(e) => set('barangayId', e.target.value)}
+            disabled={!form.cityId}
+          >
+            <option value="">Select barangay</option>
+            {barangays.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.name}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Needed by">
+          <input
+            type="date"
+            value={form.neededBy ?? ''}
+            onChange={(e) => set('neededBy', e.target.value)}
+          />
+        </Field>
+        <Field label="Maximum distance">
+          <div className="pt-2">
+            <input
+              type="range"
+              className="accent-[#2D5A27]"
+              min="10"
+              max="150"
+              value={distance}
+              onChange={(e) => set('maxDistance', e.target.value)}
+            />
+            <div className="flex justify-between text-[9px] text-[#8A8078]">
+              <span>10 km</span>
+              <b className="text-[#2D5A27]">{distance} km</b>
+              <span>150 km</span>
+            </div>
+          </div>
+        </Field>
+      </FormSection>
+
+      <FormSection n="03" title="Additional notes">
+        <Field label="Notes for sellers" wide>
+          <textarea
+            rows={5}
+            value={form.notes ?? ''}
+            onChange={(e) => set('notes', e.target.value)}
+            placeholder="Quality requirements, delivery schedule, intended use, and other important details..."
+          />
+        </Field>
+      </FormSection>
+
+      {problem && (
+        <div className="mb-5">
+          <Notice>{problem}</Notice>
+        </div>
+      )}
+      {result?.ok && (
+        <div className="mb-5">
+          <Notice tone="ok">
+            Request saved (number {result.requestId}).{' '}
+            {result.matchCount === null || result.matchCount === undefined
+              ? 'The matching could not run yet.'
+              : result.matchCount === 0
+                ? 'No active listing fits it yet. New listings are matched whenever you open Recommended Matches.'
+                : `${result.matchCount} matching listing${result.matchCount === 1 ? '' : 's'} found. Open Recommended Matches to see them.`}
+          </Notice>
+        </div>
+      )}
+
+      <div className="flex justify-end border-t border-[#ECE6DF] pt-6">
+        <button type="submit" disabled={pending || !catalog} className="btn-primary px-6">
+          {pending ? 'Saving…' : 'Find matches & post request'} <Icon name="arrow" size={15} />
+        </button>
+      </div>
+    </form>
+  )
+}
+function FormSection({
+  n,
+  title,
+  children,
+}: {
+  n: string
+  title: string
+  children: React.ReactNode
+}) {
+  return (
+    <section className="mb-8">
+      <div className="mb-4 flex items-center gap-3">
+        <span className="grid size-7 place-items-center rounded-full bg-[#E6EFE2] text-[10px] font-extrabold text-[#2D5A27]">
+          {n}
+        </span>
+        <h3 className="font-serif text-lg font-bold text-[#503A31]">{title}</h3>
+        <span className="h-px flex-1 bg-[#ECE6DF]" />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+    </section>
+  )
+}
+function Field({
+  label,
+  wide,
+  children,
+}: {
+  label: string
+  wide?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <label className={wide ? 'sm:col-span-2' : ''}>
+      <span className="form-label">{label}</span>
+      <div className="form-field">{children}</div>
+    </label>
+  )
+}
+
+function Profile({ user, role }: { user: CropFitUser; role: 'SELLER' | 'BUYER' }) {
+  const isSeller = role === 'SELLER'
+  const displayName = (isSeller ? user.sellerName : user.buyerName) ?? user.fullName
+  const typeLabel = (isSeller ? user.sellerType : user.buyerType) ?? ''
+  const initials = displayName
+    .split(' ')
+    .map((part) => part[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+
+  return (
+    <div className="mx-auto max-w-[1200px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Account & activity"
+        title={isSeller ? 'My crop listings' : 'My crop requests'}
+        subtitle={
+          isSeller
+            ? 'Manage the crops you have posted. Withdraw or republish a listing at any time.'
+            : 'Track your purchase requests and the matches found for them.'
+        }
+      />
+      <section className="relative overflow-hidden rounded-2xl border border-[#DCD3C9] bg-white">
+        <div className="h-24 bg-[linear-gradient(110deg,#2D5A27,#6E8D58_65%,#CFB06B)]" />
+        <div className="px-6 pb-6 md:px-8">
+          <div className="-mt-10 flex flex-col gap-5 md:flex-row md:items-start">
+            <div className="grid size-22 shrink-0 place-items-center rounded-2xl border-4 border-white bg-[#5C4033] font-serif text-2xl font-bold text-white shadow">
+              {initials}
+            </div>
+            <div className="flex-1 pt-1 md:pt-12">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{displayName}</h2>
+                <span className="status active">ACTIVE</span>
+              </div>
+              <p className="mt-1 text-sm text-[#786F67]">
+                {user.fullName}
+                {typeLabel && (
+                  <>
+                    {' '}
+                    · <b className="text-[#5C4033]">{typeLabel}</b>
+                  </>
+                )}
+              </p>
+            </div>
+            <div className="flex gap-2 md:mt-12">
+              {user.roles.map((r) => (
+                <span key={r} className="role">
+                  {r}
+                </span>
+              ))}
+            </div>
+          </div>
+          <div className="mt-6 grid grid-cols-1 gap-2 border-t border-[#ECE6DF] pt-5 text-xs sm:grid-cols-2">
+            <p>
+              <span className="profile-label">Email</span>
+              {user.email}
+            </p>
+            <p>
+              <span className="profile-label">Phone</span>
+              {user.phone || '—'}
+            </p>
+          </div>
+        </div>
+      </section>
+      <section className="mt-7 overflow-hidden rounded-2xl border border-[#DED6CC] bg-white">
+        <div className="flex border-b border-[#E9E3DC] px-5">
+          <span className="tab tab-active">{isSeller ? 'My Crop Listings' : 'My Crop Requests'}</span>
+        </div>
+        <div className="overflow-x-auto">{isSeller ? <ListingsTable /> : <RequestsTable />}</div>
+      </section>
+    </div>
+  )
+}
+
+function ListingsTable() {
+  const { loading, error, data, reload } = useRemote(() => getMyListingsAction())
+  const [pending, startTransition] = useTransition()
+  const [note, setNote] = useState('')
+
+  const change = (id: number, status: string) =>
+    startTransition(async () => {
+      const res = await setListingStatusAction(id, status)
+      if (res.ok) {
+        setNote('')
+        reload()
+      } else setNote(res.error ?? 'Could not update the listing.')
+    })
+
+  if (loading && !data) return <LoadingBlock text="Loading your listings…" />
+  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
+  const rows = data ?? []
+  if (rows.length === 0)
+    return (
+      <div className="p-10 text-center text-sm text-[#776E67]">
+        You have not posted a crop yet. Use &quot;+ Post Available Crop&quot; to add your first listing.
+      </div>
+    )
+
+  return (
+    <>
+      {note && <div className="p-4"><Notice>{note}</Notice></div>}
+      <table>
+        <thead>
+          <tr>
+            <th>Listing</th>
+            <th>Status</th>
+            <th>Stock remaining</th>
+            <th>Price</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>
+                <b>{r.title}</b>
+                <span>
+                  {r.crop} · {r.place}
+                </span>
+              </td>
+              <td>
+                <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
+              </td>
+              <td>
+                {amount(r.quantity)} {r.unitCode}
+              </td>
+              <td>
+                <b>
+                  {peso(r.price)} / {r.unitCode}
+                </b>
+              </td>
+              <td>
+                <div className="flex gap-2">
+                  {r.status === 'ACTIVE' && (
+                    <button
+                      disabled={pending}
+                      onClick={() => change(r.id, 'WITHDRAWN')}
+                      className="table-action"
+                    >
+                      Withdraw
+                    </button>
+                  )}
+                  {r.status === 'DRAFT' && (
+                    <button
+                      disabled={pending}
+                      onClick={() => change(r.id, 'ACTIVE')}
+                      className="table-action"
+                    >
+                      Publish
+                    </button>
+                  )}
+                  {r.status === 'WITHDRAWN' && (
+                    <button
+                      disabled={pending}
+                      onClick={() => change(r.id, 'ACTIVE')}
+                      className="table-action"
+                    >
+                      Reactivate
+                    </button>
+                  )}
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+function RequestsTable() {
+  const { loading, error, data, reload } = useRemote(() => getMyRequestsAction())
+  const [pending, startTransition] = useTransition()
+  const [note, setNote] = useState('')
+
+  const cancel = (id: number) =>
+    startTransition(async () => {
+      const res = await cancelRequestAction(id)
+      if (res.ok) {
+        setNote('')
+        reload()
+      } else setNote(res.error ?? 'Could not cancel the request.')
+    })
+
+  if (loading && !data) return <LoadingBlock text="Loading your requests…" />
+  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
+  const rows = data ?? []
+  if (rows.length === 0)
+    return (
+      <div className="p-10 text-center text-sm text-[#776E67]">
+        You have not submitted a request yet. Use &quot;+ Submit Crop Request&quot; to add one.
+      </div>
+    )
+
+  return (
+    <>
+      {note && <div className="p-4"><Notice>{note}</Notice></div>}
+      <table>
+        <thead>
+          <tr>
+            <th>Request</th>
+            <th>Status</th>
+            <th>Needed by</th>
+            <th>Matches found</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id}>
+              <td>
+                <b>
+                  {amount(r.quantity)} {r.unitCode} of {r.crop}
+                </b>
+                <span>
+                  {r.place} · max {peso(r.budget)} / {r.unitCode}
+                </span>
+              </td>
+              <td>
+                <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
+              </td>
+              <td>{shortDate(r.neededBy)}</td>
+              <td>
+                <b className={r.newCount > 0 ? 'text-[#2D5A27]' : ''}>
+                  {r.newCount > 0 ? `${r.newCount} NEW` : `${r.matchCount} matches`}
+                </b>
+              </td>
+              <td>
+                {r.status === 'OPEN' && (
+                  <button disabled={pending} onClick={() => cancel(r.id)} className="table-action">
+                    Cancel
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  )
+}
+
+export default App
