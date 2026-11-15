@@ -320,12 +320,45 @@ function App({ user }: { user: CropFitUser }) {
                 }}
                 className={`block w-full rounded-lg px-4 py-3 text-left text-sm font-semibold ${page === item.page ? 'bg-white/10 text-[#F0D08B]' : 'text-white/75'}`}
               >
-                {item.label}
+                                {item.label}
               </button>
             ))}
+            <div className="mt-2 border-t border-white/10 pt-2 md:hidden">
+              {hasSeller && hasBuyer && (
+                <div className="mb-2 flex gap-2 px-1">
+                  {(['SELLER', 'BUYER'] as const).map((role) => (
+                    <button
+                      key={role}
+                      onClick={() => {
+                        switchRole(role)
+                        setMobileOpen(false)
+                      }}
+                      className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${activeRole === role ? 'bg-[#F0B94A] text-[#4A3329]' : 'bg-white/10 text-white/75'}`}
+                    >
+                      {role === 'SELLER' ? 'Seller' : 'Buyer'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <p className="px-4 pb-1 text-[11px] text-white/55">Signed in as {user.fullName}</p>
+              <button
+                disabled={pending}
+                onClick={() =>
+                  startTransition(async () => {
+                    await logoutAction()
+                    router.push('/')
+                    router.refresh()
+                  })
+                }
+                className="block w-full rounded-lg px-4 py-3 text-left text-sm font-semibold text-white/75"
+              >s
+                {pending ? 'Logging out…' : 'Log out'}
+              </button>
+            </div>
           </div>
         )}
       </header>
+
       <main>
         {page === 'matches' && <MatchDashboard onSubmitRequest={() => setPage('create')} />}
         {page === 'marketplace' && <Marketplace onSubmitRequest={() => setPage('create')} />}
