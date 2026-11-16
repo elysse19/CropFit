@@ -74,16 +74,18 @@ export function createAppAuth() {
       const supabase = await createClient()
 
       const { data: { user }, error } = await supabase.auth.getUser()
-      if (error || !user) {
-        console.error('CURRENT USER: no signed-in user.', error?.message)
+
+            if (error || !user) {
+        // "Auth session missing" is normal for a visitor who is not signed in.
+        if (error && !/session missing/i.test(error.message)) {
+          console.warn('CURRENT USER: could not check the session:', error.message)
+        }
         return null
       }
 
       const profile = await loadProfile(supabase, user.id)
-      if (!profile) {
-        console.error('CURRENT USER: no profile found for this account.')
-        return null
-      }
+      if (!profile) return null
+
       return formatUser(profile, user.email ?? '')
     },
 
@@ -92,7 +94,7 @@ export function createAppAuth() {
       const supabase = await createClient()
       const { data, error } = await supabase.auth.signInWithPassword({ email, password })
       if (error || !data.user) {
-        console.error('LOGIN ERROR:', error?.message, error?.status)
+        
         throw new Error('Unable to sign in. Check your email and password.')
       }
 
