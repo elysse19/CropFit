@@ -270,14 +270,11 @@ function App({ user }: { user: CropFitUser }) {
                   <span className="block truncate text-xs font-medium">
                     {activeRole === 'SELLER' ? user.sellerName : user.buyerName}
                   </span>
-                </span>
-                <Icon name="chevron" size={14} />
+                </span> 
               </div>
             )}
-            <button className="relative grid size-9 place-items-center rounded-full text-white/75 hover:bg-white/10">
-              <Icon name="bell" size={19} />
-              <span className="absolute right-1 top-1 size-2 rounded-full bg-[#F0B94A]" />
-            </button>
+
+
             <button
               onClick={() => setPage('profile')}
               className={`grid size-9 place-items-center rounded-full border text-sm font-bold ${page === 'profile' ? 'border-[#F0B94A] bg-[#2D5A27]' : 'border-white/20 bg-[#76594d]'}`}

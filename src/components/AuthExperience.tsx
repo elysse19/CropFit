@@ -90,18 +90,18 @@ export function LoginView() {
           </p>
           <div className="mt-10 flex items-center gap-7 border-t border-white/20 pt-6 text-white/80">
             <div>
-              <b className="block text-2xl text-white">340+</b>
-              <span className="text-[10px] uppercase tracking-widest">Verified growers</span>
+              <b className="block text-2xl text-white">Post</b>
+              <span className="text-[10px] uppercase tracking-widest">Sellers list crops</span>
             </div>
             <div className="h-9 w-px bg-white/20" />
             <div>
-              <b className="block text-2xl text-white">18</b>
-              <span className="text-[10px] uppercase tracking-widest">Caraga cities</span>
+              <b className="block text-2xl text-white">Match</b>
+              <span className="text-[10px] uppercase tracking-widest">Buyers see matches</span>
             </div>
             <div className="h-9 w-px bg-white/20" />
             <div>
-              <b className="block text-2xl text-white">₱4.2M</b>
-              <span className="text-[10px] uppercase tracking-widest">Local trade</span>
+              <b className="block text-2xl text-white">Connect</b>
+              <span className="text-[10px] uppercase tracking-widest">Contact sellers</span>
             </div>
           </div>
         </div>
@@ -157,17 +157,7 @@ export function LoginView() {
               </div>
             </label>
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 text-[#6F665F]">
-                <input name="remember" type="checkbox" className="accent-[#2D5A27]" />
-                Remember me
-              </label>
-
-              <button type="button" className="font-bold text-[#5C4033] hover:underline">
-                Forgot password?
-              </button>
-            </div>
-
+          
             {state.error && (
               <p className="rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
                 {state.error}
