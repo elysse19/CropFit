@@ -1007,6 +1007,19 @@ function ListingCard({ item, onClick }: { item: MarketListing; onClick: () => vo
   )
 }
 
+type WeatherDay = {
+  date: string
+  summary: string
+  minC: number
+  maxC: number
+  rainChance: number | null
+}
+
+type WeatherState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ok'; place: string; days: WeatherDay[] }
+
 function ListingDrawer({
   item,
   onClose,
@@ -1024,6 +1037,32 @@ function ListingDrawer({
   const [requestId, setRequestId] = useState('')
   const [outcome, setOutcome] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [matching, startMatch] = useTransition()
+
+    const [weather, setWeather] = useState<WeatherState>({ status: 'loading' })
+
+  useEffect(() => {
+    let cancelled = false
+    fetch(`/api/weather?listingId=${item.id}`)
+      .then(async (res) => {
+        const body = await res.json().catch(() => null)
+        if (cancelled) return
+        if (res.ok && body && Array.isArray(body.days)) {
+          setWeather({ status: 'ok', place: String(body.place ?? ''), days: body.days })
+        } else {
+          setWeather({
+            status: 'error',
+            message: body?.error ?? 'The forecast is not available right now.',
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled)
+          setWeather({ status: 'error', message: 'The forecast is not available right now.' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [item.id])
 
   const loadContact = () =>
     startContact(async () => {
@@ -1140,6 +1179,46 @@ function ListingDrawer({
               <Notice>{contactError}</Notice>
             </div>
           )}
+
+
+          
+          <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
+              Pickup weather{weather.status === 'ok' && weather.place ? ` · ${weather.place}` : ''}
+            </p>
+            {weather.status === 'loading' && (
+              <p className="mt-3 text-xs text-[#81776F]">Loading forecast…</p>
+            )}
+            {weather.status === 'error' && (
+              <p className="mt-3 text-xs text-[#81776F]">{weather.message}</p>
+            )}
+            {weather.status === 'ok' && (
+              <div className="mt-3 grid grid-cols-3 gap-2">
+                {weather.days.map((d) => (
+                  <div
+                    key={d.date}
+                    className="rounded-lg bg-[#F7F4EF] p-2 text-center text-[11px] text-[#4C423B]"
+                  >
+                    <b className="block">
+                      {new Date(`${d.date}T00:00:00`).toLocaleDateString('en-PH', {
+                        weekday: 'short',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </b>
+                    <span className="block text-[#7A6F67]">{d.summary}</span>
+                    <span className="block font-semibold">
+                      {Math.round(d.minC)}–{Math.round(d.maxC)}°C
+                    </span>
+                    <span className="block text-[#2D5A27]">
+                      {d.rainChance === null ? 'Rain: n/a' : `Rain ${d.rainChance}%`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="mt-3 text-[9px] text-[#A0968E]">Weather data by Open-Meteo.com</p>
+          </div>
 
           {matchOpen && (
             <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
