@@ -348,7 +348,7 @@ function App({ user }: { user: CropFitUser }) {
                   })
                 }
                 className="block w-full rounded-lg px-4 py-3 text-left text-sm font-semibold text-white/75"
-              >s
+              >
                 {pending ? 'Logging out…' : 'Log out'}
               </button>
             </div>
