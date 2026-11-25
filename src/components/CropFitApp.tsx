@@ -3,12 +3,18 @@
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { logoutAction } from '@/app/(frontend)/auth-actions'
+
 import {
   createListingAction,
   getCatalogAction,
+  getDraftListingAction,
+  updateDraftListingAction,
   type CatalogData,
+  type DraftListingData,
   type ListingState,
 } from '@/app/(frontend)/listing-actions'
+
+
 import {
   cancelRequestAction,
   createRequestAction,
@@ -29,6 +35,7 @@ import {
   type Loaded,
   type MarketListing,
   type MatchItem,
+  type MyRequest,
   type OpenRequest,
   type SellerContact,
 } from '@/app/(frontend)/data-actions'
@@ -190,6 +197,7 @@ function App({ user }: { user: CropFitUser }) {
   const [activeRole, setActiveRole] = useState<'SELLER' | 'BUYER'>(hasSeller ? 'SELLER' : 'BUYER')
   const [page, setPage] = useState<Page>(activeRole === 'SELLER' ? 'profile' : 'matches')
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [editingListingId, setEditingListingId] = useState<number | null>(null)
   const [pending, startTransition] = useTransition()
   const router = useRouter()
   const initials = user.fullName
@@ -212,10 +220,16 @@ function App({ user }: { user: CropFitUser }) {
           { page: 'create', label: '+ Submit Crop Request' },
         ]
 
-  const switchRole = (role: 'SELLER' | 'BUYER') => {
-    setActiveRole(role)
-    setPage(role === 'SELLER' ? 'profile' : 'matches')
-  }
+        const switchRole = (role: 'SELLER' | 'BUYER') => {
+        setEditingListingId(null)
+        setActiveRole(role)
+        setPage(role === 'SELLER' ? 'profile' : 'matches')
+      }
+
+      const handleEditDraft = (listingId: number) => {
+        setEditingListingId(listingId)
+        setPage('create')
+      }
 
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-[#302E2A]">
@@ -360,8 +374,21 @@ function App({ user }: { user: CropFitUser }) {
         {page === 'matches' && <MatchDashboard onSubmitRequest={() => setPage('create')} />}
         {page === 'marketplace' && <Marketplace onSubmitRequest={() => setPage('create')} />}
         {page === 'requests' && <RequestsBoard />}
-        {page === 'create' && <CreateForms initialRole={activeRole} key={activeRole} />}
-        {page === 'profile' && <Profile user={user} role={activeRole} key={activeRole} />}
+        {page === 'create' && (
+              <CreateForms
+                initialRole={activeRole}
+                editingListingId={editingListingId}
+                key={activeRole}
+              />
+            )}
+        {page === 'profile' && (
+          <Profile
+            user={user}
+            role={activeRole}
+            onEditListing={handleEditDraft}
+            key={activeRole}
+          />
+)}
       </main>
       <footer className="mt-16 border-t border-[#E6DFD5] py-7 text-center text-xs text-[#83796F]">
         CropFit Agri-Market Network · Connecting Caraga growers and buyers
@@ -627,6 +654,7 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
   )
 }
 
+
 function MatchCard({
   item,
   rank,
@@ -656,36 +684,60 @@ function MatchCard({
     Math.max(0, Math.min(100, Math.round(v))),
   )
 
+  const score = Math.max(0, Math.min(100, item.score))
+
+  const matchLevel =
+    score >= 90
+      ? { label: 'Excellent Match', style: 'bg-[#2D5A27]' }
+      : score >= 80
+        ? { label: 'Good Match', style: 'bg-[#527A45]' }
+        : score >= 60
+          ? { label: 'Fair Match', style: 'bg-[#A07836]' }
+          : { label: 'Low Match', style: 'bg-[#745245]' }
+
   return (
     <article
       className={`group overflow-hidden rounded-2xl border bg-white transition hover:-translate-y-0.5 hover:shadow-xl ${rank === 1 ? 'border-[#B9CDAF] shadow-[0_8px_32px_rgba(45,90,39,.1)]' : 'border-[#E4DCD2]'}`}
     >
       <div className="relative h-40 overflow-hidden">
         <CropArt className="h-full w-full" />
-        <span
-          className={`absolute right-4 top-4 rounded-full px-3 py-1.5 text-xs font-extrabold text-white shadow ${rank === 1 ? 'bg-[#2D5A27]' : 'bg-[#745245]'}`}
-        >
-          {item.score.toFixed(1)}% Match
-        </span>
+
+        <div className="absolute right-4 top-4 flex flex-col items-end gap-1">
+          <span className="rounded-full bg-white px-3 py-1 text-xs font-extrabold text-[#2D5A27] shadow">
+            {score.toFixed(1)}%
+          </span>
+          <span
+            className={`rounded-full px-3 py-1.5 text-xs font-extrabold text-white shadow ${matchLevel.style}`}
+          >
+            {matchLevel.label}
+          </span>
+        </div>
+
         <p className="absolute bottom-3 left-5 text-[11px] font-bold uppercase tracking-widest text-[#5C6B55]">
           Recommended listing #{rank} · {item.status}
         </p>
       </div>
+
       <div className="p-5">
         <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{l.title}</h2>
+
         <p className="mt-1 text-sm font-semibold text-[#5E554F]">
           {l.sellerName}{' '}
           <span className="ml-1 text-[9px] font-bold tracking-wider text-[#7C9872]">
             · {l.sellerType}
           </span>
         </p>
+
         <div className="mt-4 flex items-center gap-2 text-xs text-[#776E67]">
           <Icon name="map" size={16} className="text-[#8A674F]" />
           {l.place} <span className="text-[#ACA299]">·</span>{' '}
           <b className="text-[#2D5A27]">
-            {item.distanceKm !== null ? `${item.distanceKm.toFixed(1)} km away` : 'Distance not available'}
+            {item.distanceKm !== null
+              ? `${item.distanceKm.toFixed(1)} km away`
+              : 'Distance not available'}
           </b>
         </div>
+
         <div className="mt-5 grid grid-cols-2 gap-3 rounded-xl bg-[#FAF8F5] p-4">
           <div>
             <p className="flex items-center gap-2 text-[11px] font-bold text-[#534A44]">
@@ -693,29 +745,39 @@ function MatchCard({
               {amount(l.quantity)} {l.unitCode} available
             </p>
             <p className="mt-1 pl-6 text-[10px] text-[#938980]">
-              {l.minOrder !== null ? `Min order: ${amount(l.minOrder)} ${l.unitCode}` : 'No minimum order'}
+              {l.minOrder !== null
+                ? `Min order: ${amount(l.minOrder)} ${l.unitCode}`
+                : 'No minimum order'}
             </p>
           </div>
+
           <div className="border-l border-[#E4DDD4] pl-4">
             <p className="text-xl font-extrabold text-[#2D5A27]">
               {peso(l.price)}{' '}
-              <span className="text-[11px] font-medium text-[#837A72]">/ {l.unitCode}</span>
+              <span className="text-[11px] font-medium text-[#837A72]">
+                / {l.unitCode}
+              </span>
             </p>
             <p className="mt-1 text-[10px] text-[#938980]">Seller&apos;s asking price</p>
           </div>
         </div>
+
         <p className="mt-4 flex items-center gap-2 text-xs text-[#776E67]">
-          <Icon name="calendar" size={15} className="text-[#8A674F]" /> Available{' '}
-          {shortDate(l.availableFrom)}
+          <Icon name="calendar" size={15} className="text-[#8A674F]" />
+          Available {shortDate(l.availableFrom)}
           {l.availableUntil ? ` – ${shortDate(l.availableUntil)}` : ' onwards'}
         </p>
+
         <div className="my-5 border-t border-[#EEE9E3] pt-4">
-          <div className="mb-3 flex justify-between">
+          <div className="mb-3 flex flex-wrap justify-between gap-2">
             <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#81766D]">
               Score breakdown
             </p>
-            <p className="text-[10px] text-[#A0968E]">Quantity 35% · Price 35% · Location 30%</p>
+            <p className="text-[10px] text-[#A0968E]">
+              Quantity 35% · Price 35% · Location 30%
+            </p>
           </div>
+
           {['Quantity', 'Price', 'Location'].map((x, i) => (
             <div
               key={x}
@@ -735,13 +797,16 @@ function MatchCard({
 
         {contact && (
           <div className="mb-4 rounded-xl border border-[#DED6CD] bg-[#FAF8F5] p-3 text-xs text-[#4C423B]">
-            <p className="text-[9px] font-bold uppercase tracking-wider text-[#8F857C]">Seller contact</p>
+            <p className="text-[9px] font-bold uppercase tracking-wider text-[#8F857C]">
+              Seller contact
+            </p>
             <p className="mt-1 font-bold">{contact.displayName}</p>
             <p>
               {contact.fullName} · {contact.phone || 'No phone number'}
             </p>
           </div>
         )}
+
         {contactError && (
           <div className="mb-4">
             <Notice>{contactError}</Notice>
@@ -754,11 +819,19 @@ function MatchCard({
             onClick={() => onMark('VIEWED')}
             className="btn-secondary flex-1"
           >
-            <Icon name="eye" size={15} /> {item.status === 'VIEWED' ? 'Viewed' : 'Mark viewed'}
+            <Icon name="eye" size={15} />
+            {item.status === 'VIEWED' ? 'Viewed' : 'Mark viewed'}
           </button>
-          <button disabled={loadingContact} onClick={connect} className="btn-primary flex-[1.2]">
-            <Icon name="message" size={15} /> {loadingContact ? 'Loading…' : contact ? 'Contact shown' : 'Connect'}
+
+          <button
+            disabled={loadingContact}
+            onClick={connect}
+            className="btn-primary flex-[1.2]"
+          >
+            <Icon name="message" size={15} />
+            {loadingContact ? 'Loading…' : contact ? 'Contact shown' : 'Connect'}
           </button>
+
           <button
             disabled={busy || item.status === 'DISMISSED'}
             onClick={() => onMark('DISMISSED')}
@@ -972,7 +1045,13 @@ function FilterGroup({ title, children }: { title: string; children: React.React
   )
 }
 
-function ListingCard({ item, onClick }: { item: MarketListing; onClick: () => void }) {
+function ListingCard({
+  item,
+  onClick,
+}: {
+  item: MarketListing
+  onClick: () => void
+}) {
   return (
     <button
       onClick={onClick}
@@ -980,32 +1059,58 @@ function ListingCard({ item, onClick }: { item: MarketListing; onClick: () => vo
     >
       <div className="relative h-45 overflow-hidden">
         <CropArt className="h-full w-full" />
+
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[9px] font-extrabold tracking-wide text-[#5C4033] backdrop-blur">
           {item.category}
         </span>
       </div>
+
       <div className="p-4">
         <p className="text-[10px] font-bold uppercase tracking-wider text-[#78906F]">
           {item.sellerType}
         </p>
-        <h3 className="mt-1 font-serif text-xl font-bold text-[#4B362D]">{item.title}</h3>
+
+        <h3 className="mt-1 font-serif text-xl font-bold text-[#4B362D]">
+          {item.title}
+        </h3>
+
         <p className="mt-3 text-xl font-extrabold text-[#2D5A27]">
           {peso(item.price)}
-          <span className="text-[11px] font-medium text-[#81776F]"> / {item.unitCode}</span>
+          <span className="text-[11px] font-medium text-[#81776F]">
+            {' '}/ {item.unitCode}
+          </span>
         </p>
+
         <div className="mt-4 flex items-center justify-between border-t border-[#EEE8E1] pt-3 text-[10px] text-[#7C736B]">
           <span className="flex items-center gap-1 truncate">
             <Icon name="map" size={12} />
             {item.place}
           </span>
+
           <span className="font-bold">
             {amount(item.quantity)} {item.unitCode}
           </span>
+        </div>
+
+        <div className="mt-3 border-t border-[#EEE8E1] pt-3">
+          <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#78906F]">
+            <Icon name="calendar" size={13} />
+            Availability
+          </p>
+
+          <p className="mt-1 text-xs font-semibold text-[#5C4033]">
+            {longDate(item.availableFrom)}
+            {' – '}
+            {item.availableUntil
+              ? longDate(item.availableUntil)
+              : 'No end date'}
+          </p>
         </div>
       </div>
     </button>
   )
 }
+
 
 type WeatherDay = {
   date: string
@@ -1449,7 +1554,13 @@ function ReqStat({
   )
 }
 
-function CreateForms({ initialRole = 'SELLER' }: { initialRole?: 'SELLER' | 'BUYER' }) {
+function CreateForms({
+  initialRole = 'SELLER',
+  editingListingId = null,
+}: {
+  initialRole?: 'SELLER' | 'BUYER'
+  editingListingId?: number | null
+}) {
   const [tab, setTab] = useState<'seller' | 'buyer'>(initialRole === 'SELLER' ? 'seller' : 'buyer')
   return (
     <div className="mx-auto max-w-[880px] px-5 py-9">
@@ -1477,61 +1588,163 @@ function CreateForms({ initialRole = 'SELLER' }: { initialRole?: 'SELLER' | 'BUY
             Buyer · Submit Request
           </button>
         </div>
-        {tab === 'seller' ? <SellerForm /> : <BuyerForm />}
-      </div>
-    </div>
-  )
-}
+              {tab === 'seller' ? (
+        <SellerForm editingListingId={editingListingId} />
+      ) : (
+        <BuyerForm />
+      )}
+            </div>
+          </div>
+        )
+      }
 
-function SellerForm() {
+
+
+function SellerForm({
+  editingListingId = null,
+}: {
+  editingListingId?: number | null
+}) {
   const [catalog, setCatalog] = useState<CatalogData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [loadMessage, setLoadMessage] = useState('')
+  const [loadingDraft, setLoadingDraft] = useState(editingListingId !== null)
   const [form, setForm] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ListingState | null>(null)
   const [pending, startTransition] = useTransition()
 
   useEffect(() => {
     let cancelled = false
-    getCatalogAction()
-      .then((data) => {
+
+    const load = async () => {
+      try {
+        const catalogData = await getCatalogAction()
+
         if (cancelled) return
-        if (data) setCatalog(data)
-        else setLoadFailed(true)
-      })
-      .catch(() => {
+
+        if (!catalogData) {
+          setLoadFailed(true)
+          return
+        }
+
+        setCatalog(catalogData)
+
+        if (editingListingId !== null) {
+          setLoadingDraft(true)
+
+          const draftResult = await getDraftListingAction(editingListingId)
+
+          if (cancelled) return
+
+          if (!draftResult.ok) {
+            setLoadMessage(draftResult.error)
+            return
+          }
+
+          const draft = draftResult.data
+          const locations = catalogData.locations
+          const isCustomBarangay = Boolean(draft.customBarangay)
+
+          const savedLocation = locations.find(
+            (l) => l.id === draft.locationId,
+          )
+
+          const city = isCustomBarangay
+            ? savedLocation
+            : locations.find((l) => l.id === savedLocation?.parentId)
+
+          const province = locations.find(
+            (l) => l.id === city?.parentId,
+          )
+
+          setForm({
+            title: draft.title,
+            cropTypeId: String(draft.cropTypeId),
+            customCropName: draft.customCropName,
+            unitId: String(draft.unitId),
+            quantity: String(draft.quantity),
+            minOrder: draft.minOrder === null ? '' : String(draft.minOrder),
+            price: String(draft.price),
+            provinceId: province ? String(province.id) : '',
+            cityId: city ? String(city.id) : '',
+            barangayId: isCustomBarangay
+              ? 'other'
+              : String(draft.locationId),
+            customBarangay: draft.customBarangay,
+            availableFrom: draft.availableFrom,
+            availableUntil: draft.availableUntil,
+            description: draft.description,
+          })
+        }
+      } catch {
         if (!cancelled) setLoadFailed(true)
-      })
+      } finally {
+        if (!cancelled) setLoadingDraft(false)
+      }
+    }
+
+    load()
+
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [editingListingId])
 
-  const setMany = (patch: Record<string, string>) => setForm((c) => ({ ...c, ...patch }))
+  const setMany = (patch: Record<string, string>) =>
+    setForm((c) => ({ ...c, ...patch }))
+
   const set = (key: string, value: string) => setMany({ [key]: value })
 
   const crops = catalog?.crops ?? []
   const locations = catalog?.locations ?? []
   const selectedCrop = crops.find((c) => String(c.id) === form.cropTypeId)
   const categories = [...new Set(crops.map((c) => c.category))]
-  const regionName = locations.find((l) => l.type === 'REGION')?.name ?? 'Caraga (Region XIII)'
+  const regionName =
+    locations.find((l) => l.type === 'REGION')?.name ?? 'Caraga (Region XIII)'
+
   const provinces = locations.filter((l) => l.type === 'PROVINCE')
   const cities = locations.filter((l) => String(l.parentId) === form.provinceId)
   const barangays = locations.filter((l) => String(l.parentId) === form.cityId)
 
+  const isOtherBarangay = form.barangayId === 'other'
+
   const submit = (status: 'DRAFT' | 'ACTIVE') => {
     setResult(null)
+
     startTransition(async () => {
-      const res = await createListingAction({
+      const input = {
         ...form,
-        locationId: form.barangayId ?? '',
+        locationId: isOtherBarangay
+          ? form.cityId ?? ''
+          : form.barangayId ?? '',
+        customBarangay: isOtherBarangay
+          ? form.customBarangay ?? ''
+          : '',
         status,
-      })
+      }
+
+      let res: ListingState
+
+      if (editingListingId !== null) {
+        res = await updateDraftListingAction(editingListingId, input)
+
+        if (res.ok && status === 'ACTIVE') {
+          res = await setListingStatusAction(editingListingId, 'ACTIVE')
+        }
+      } else {
+        res = await createListingAction(input)
+      }
+
       setResult(res)
-      if (res.ok) setForm({})
+
+      if (res.ok && editingListingId === null) {
+        setForm({})
+      }
     })
   }
 
-  const message = result?.error ?? Object.values(result?.fieldErrors ?? {})[0]
+  const message =
+    result?.error ?? Object.values(result?.fieldErrors ?? {})[0]
 
   return (
     <form
@@ -1547,6 +1760,18 @@ function SellerForm() {
         </p>
       )}
 
+      {loadMessage && (
+        <p className="mb-5 rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
+          {loadMessage}
+        </p>
+      )}
+
+      {loadingDraft && (
+        <p className="mb-5 text-xs text-[#81766D]">
+          Loading your saved draft...
+        </p>
+      )}
+
       <FormSection n="01" title="Crop basics">
         <Field label="Listing title" wide>
           <input
@@ -1555,10 +1780,17 @@ function SellerForm() {
             placeholder="e.g. Fresh Palay – Ampayon"
           />
         </Field>
+
         <Field label="Crop type">
           <select
             value={form.cropTypeId ?? ''}
-            onChange={(e) => setMany({ cropTypeId: e.target.value, unitId: '' })}
+            onChange={(e) =>
+              setMany({
+                cropTypeId: e.target.value,
+                unitId: '',
+                customCropName: '',
+              })
+            }
           >
             <option value="">Select a crop type</option>
             {categories.map((category) => (
@@ -1574,13 +1806,28 @@ function SellerForm() {
             ))}
           </select>
         </Field>
+
+        {form.cropTypeId === '11' && (
+          <Field label="Enter crop name">
+            <input
+              type="text"
+              maxLength={150}
+              value={form.customCropName ?? ''}
+              onChange={(e) => set('customCropName', e.target.value)}
+              placeholder="e.g. Dragon Fruit"
+            />
+          </Field>
+        )}
+
         <Field label="Selling unit">
           <select
             value={form.unitId ?? ''}
             onChange={(e) => set('unitId', e.target.value)}
             disabled={!selectedCrop}
           >
-            <option value="">{selectedCrop ? 'Select a unit' : 'Choose a crop first'}</option>
+            <option value="">
+              {selectedCrop ? 'Select a unit' : 'Choose a crop first'}
+            </option>
             {(selectedCrop?.units ?? []).map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name} ({u.code})
@@ -1601,6 +1848,7 @@ function SellerForm() {
             placeholder="120"
           />
         </Field>
+
         <Field label="Minimum order quantity">
           <input
             type="number"
@@ -1611,6 +1859,7 @@ function SellerForm() {
             placeholder="5"
           />
         </Field>
+
         <Field label="Price per unit (₱)">
           <input
             type="number"
@@ -1629,10 +1878,18 @@ function SellerForm() {
             <option value="region">{regionName}</option>
           </select>
         </Field>
+
         <Field label="Province">
           <select
             value={form.provinceId ?? ''}
-            onChange={(e) => setMany({ provinceId: e.target.value, cityId: '', barangayId: '' })}
+            onChange={(e) =>
+              setMany({
+                provinceId: e.target.value,
+                cityId: '',
+                barangayId: '',
+                customBarangay: '',
+              })
+            }
           >
             <option value="">Select province</option>
             {provinces.map((l) => (
@@ -1642,10 +1899,17 @@ function SellerForm() {
             ))}
           </select>
         </Field>
+
         <Field label="City / Municipality">
           <select
             value={form.cityId ?? ''}
-            onChange={(e) => setMany({ cityId: e.target.value, barangayId: '' })}
+            onChange={(e) =>
+              setMany({
+                cityId: e.target.value,
+                barangayId: '',
+                customBarangay: '',
+              })
+            }
             disabled={!form.provinceId}
           >
             <option value="">Select city / municipality</option>
@@ -1656,10 +1920,16 @@ function SellerForm() {
             ))}
           </select>
         </Field>
+
         <Field label="Barangay">
           <select
             value={form.barangayId ?? ''}
-            onChange={(e) => set('barangayId', e.target.value)}
+            onChange={(e) =>
+              setMany({
+                barangayId: e.target.value,
+                customBarangay: '',
+              })
+            }
             disabled={!form.cityId}
           >
             <option value="">Select barangay</option>
@@ -1668,8 +1938,22 @@ function SellerForm() {
                 {l.name}
               </option>
             ))}
+            <option value="other">Other Barangay</option>
           </select>
         </Field>
+
+        {isOtherBarangay && (
+          <Field label="Enter barangay name">
+            <input
+              type="text"
+              maxLength={150}
+              value={form.customBarangay ?? ''}
+              onChange={(e) => set('customBarangay', e.target.value)}
+              placeholder="Type your barangay name"
+            />
+          </Field>
+        )}
+
         <Field label="Available from">
           <input
             type="date"
@@ -1677,6 +1961,7 @@ function SellerForm() {
             onChange={(e) => set('availableFrom', e.target.value)}
           />
         </Field>
+
         <Field label="Available until">
           <input
             type="date"
@@ -1695,12 +1980,17 @@ function SellerForm() {
             placeholder="Describe the quality, harvest method, handling, and pickup details..."
           />
         </Field>
+
         <div className="col-span-full">
           <p className="form-label">Listing images</p>
           <div className="mt-2 rounded-xl border border-dashed border-[#BFB3A8] bg-[#FAF8F5] p-5 text-center text-xs text-[#81766D]">
             <Icon name="upload" />
-            <p className="mt-2 font-bold">Photo upload is not available yet</p>
-            <p className="mt-1 text-[10px]">Your listing will show a crop placeholder instead.</p>
+            <p className="mt-2 font-bold">
+              Photo upload is not available yet
+            </p>
+            <p className="mt-1 text-[10px]">
+              Your listing will show a crop placeholder instead.
+            </p>
           </div>
         </div>
       </FormSection>
@@ -1716,28 +2006,38 @@ function SellerForm() {
           {message}
         </p>
       )}
-      {result?.ok && (
-        <p className="mb-5 rounded-xl border border-[#BFD3B8] bg-[#EEF4EB] p-3 text-xs text-[#2D5A27]">
-          Listing saved (number {result.listingId}).
-        </p>
-      )}
+{result?.ok && (
+  <p className="mb-5 rounded-xl border border-[#BFD3B8] bg-[#EEF4EB] p-3 text-xs text-[#2D5A27]">
+    {editingListingId !== null
+      ? `Draft updated (number ${editingListingId}).`
+      : `Listing saved (number ${result.listingId}).`}
+  </p>
+)}
 
       <div className="flex justify-end gap-3 border-t border-[#ECE6DF] pt-6">
         <button
           type="button"
-          disabled={pending || !catalog}
+          disabled={pending || !catalog || loadingDraft}
           onClick={() => submit('DRAFT')}
           className="btn-secondary px-5"
         >
-          Save as DRAFT
+          {pending && editingListingId !== null ? 'Saving…' : 'Save as DRAFT'}
         </button>
-        <button type="submit" disabled={pending || !catalog} className="btn-primary px-5">
-          {pending ? 'Saving…' : 'Publish ACTIVE listing'} <Icon name="arrow" size={15} />
+
+        <button
+          type="submit"
+          disabled={pending || !catalog || loadingDraft}
+          className="btn-primary px-5"
+        >
+          {pending ? 'Saving…' : 'Publish ACTIVE listing'}{' '}
+          <Icon name="arrow" size={15} />
         </button>
       </div>
     </form>
   )
 }
+
+
 
 function BuyerForm() {
   const [catalog, setCatalog] = useState<CatalogData | null>(null)
@@ -1774,6 +2074,7 @@ function BuyerForm() {
   const cities = locations.filter((l) => String(l.parentId) === form.provinceId)
   const barangays = locations.filter((l) => String(l.parentId) === form.cityId)
   const distance = form.maxDistance ?? '50'
+  const isOtherBarangay = form.barangayId === 'other'
 
   const submit = () => {
     setResult(null)
@@ -1781,7 +2082,12 @@ function BuyerForm() {
       const res = await createRequestAction({
         ...form,
         maxDistance: distance,
-        locationId: form.barangayId ?? '',
+        locationId: isOtherBarangay
+          ? form.cityId ?? ''
+          : form.barangayId ?? '',
+        customBarangay: isOtherBarangay
+          ? form.customBarangay ?? ''
+          : '',
       })
       setResult(res)
       if (res.ok) setForm({})
@@ -1806,24 +2112,43 @@ function BuyerForm() {
 
       <FormSection n="01" title="What do you need?">
         <Field label="Crop type">
-          <select
-            value={form.cropTypeId ?? ''}
-            onChange={(e) => setMany({ cropTypeId: e.target.value, unitId: '' })}
-          >
-            <option value="">Choose crop type</option>
-            {categories.map((category) => (
-              <optgroup key={category} label={category}>
-                {crops
-                  .filter((c) => c.category === category)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
-        </Field>
+  <select
+    value={form.cropTypeId ?? ''}
+    onChange={(e) =>
+      setMany({
+        cropTypeId: e.target.value,
+        unitId: '',
+        customCropName: '',
+      })
+    }
+  >
+    <option value="">Select a crop type</option>
+    {categories.map((category) => (
+      <optgroup key={category} label={category}>
+        {crops
+          .filter((c) => c.category === category)
+          .map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+      </optgroup>
+    ))}
+  </select>
+</Field>
+
+{form.cropTypeId === '11' && (
+  <Field label="Enter crop name">
+    <input
+      type="text"
+      maxLength={150}
+      value={form.customCropName ?? ''}
+      onChange={(e) => set('customCropName', e.target.value)}
+      placeholder="e.g. Dragon Fruit"
+    />
+  </Field>
+)}
+
         <Field label="Unit">
           <select
             value={form.unitId ?? ''}
@@ -1838,6 +2163,7 @@ function BuyerForm() {
             ))}
           </select>
         </Field>
+
         <Field label="Quantity needed">
           <input
             type="number"
@@ -1848,6 +2174,7 @@ function BuyerForm() {
             placeholder="100"
           />
         </Field>
+
         <Field label="Minimum quantity acceptable">
           <input
             type="number"
@@ -1858,6 +2185,7 @@ function BuyerForm() {
             placeholder="50"
           />
         </Field>
+
         <Field label="Maximum budget per unit (₱)" wide>
           <input
             type="number"
@@ -1876,10 +2204,18 @@ function BuyerForm() {
             <option value="region">{regionName}</option>
           </select>
         </Field>
+
         <Field label="Province">
           <select
             value={form.provinceId ?? ''}
-            onChange={(e) => setMany({ provinceId: e.target.value, cityId: '', barangayId: '' })}
+            onChange={(e) =>
+              setMany({
+                provinceId: e.target.value,
+                cityId: '',
+                barangayId: '',
+                customBarangay: '',
+              })
+            }
           >
             <option value="">Select province</option>
             {provinces.map((l) => (
@@ -1889,10 +2225,17 @@ function BuyerForm() {
             ))}
           </select>
         </Field>
+
         <Field label="City / Municipality">
           <select
             value={form.cityId ?? ''}
-            onChange={(e) => setMany({ cityId: e.target.value, barangayId: '' })}
+            onChange={(e) =>
+              setMany({
+                cityId: e.target.value,
+                barangayId: '',
+                customBarangay: '',
+              })
+            }
             disabled={!form.provinceId}
           >
             <option value="">Select city / municipality</option>
@@ -1903,10 +2246,16 @@ function BuyerForm() {
             ))}
           </select>
         </Field>
+
         <Field label="Barangay (used to measure distance)">
           <select
             value={form.barangayId ?? ''}
-            onChange={(e) => set('barangayId', e.target.value)}
+            onChange={(e) =>
+              setMany({
+                barangayId: e.target.value,
+                customBarangay: '',
+              })
+            }
             disabled={!form.cityId}
           >
             <option value="">Select barangay</option>
@@ -1915,8 +2264,22 @@ function BuyerForm() {
                 {l.name}
               </option>
             ))}
+            <option value="other">Other Barangay</option>
           </select>
         </Field>
+
+        {isOtherBarangay && (
+          <Field label="Enter your barangay name" wide>
+            <input
+              type="text"
+              maxLength={150}
+              value={form.customBarangay ?? ''}
+              onChange={(e) => set('customBarangay', e.target.value)}
+              placeholder="Enter your barangay name"
+            />
+          </Field>
+        )}
+
         <Field label="Needed by">
           <input
             type="date"
@@ -1924,6 +2287,7 @@ function BuyerForm() {
             onChange={(e) => set('neededBy', e.target.value)}
           />
         </Field>
+
         <Field label="Maximum distance">
           <div className="pt-2">
             <input
@@ -1959,6 +2323,7 @@ function BuyerForm() {
           <Notice>{problem}</Notice>
         </div>
       )}
+
       {result?.ok && (
         <div className="mb-5">
           <Notice tone="ok">
@@ -1980,6 +2345,8 @@ function BuyerForm() {
     </form>
   )
 }
+
+
 function FormSection({
   n,
   title,
@@ -2019,7 +2386,15 @@ function Field({
   )
 }
 
-function Profile({ user, role }: { user: CropFitUser; role: 'SELLER' | 'BUYER' }) {
+    function Profile({
+      user,
+      role,
+      onEditListing,
+    }: {
+      user: CropFitUser
+      role: 'SELLER' | 'BUYER'
+      onEditListing: (id: number) => void
+    }) {
   const isSeller = role === 'SELLER'
   const displayName = (isSeller ? user.sellerName : user.buyerName) ?? user.fullName
   const typeLabel = (isSeller ? user.sellerType : user.buyerType) ?? ''
@@ -2087,107 +2462,18 @@ function Profile({ user, role }: { user: CropFitUser; role: 'SELLER' | 'BUYER' }
         <div className="flex border-b border-[#E9E3DC] px-5">
           <span className="tab tab-active">{isSeller ? 'My Crop Listings' : 'My Crop Requests'}</span>
         </div>
-        <div className="overflow-x-auto">{isSeller ? <ListingsTable /> : <RequestsTable />}</div>
+        <div className="overflow-x-auto">
+            {isSeller ? (
+              <ListingsTable onEditListing={onEditListing} />
+            ) : (
+              <RequestsTable />
+            )}
+          </div>
       </section>
     </div>
   )
 }
 
-function ListingsTable() {
-  const { loading, error, data, reload } = useRemote(() => getMyListingsAction())
-  const [pending, startTransition] = useTransition()
-  const [note, setNote] = useState('')
-
-  const change = (id: number, status: string) =>
-    startTransition(async () => {
-      const res = await setListingStatusAction(id, status)
-      if (res.ok) {
-        setNote('')
-        reload()
-      } else setNote(res.error ?? 'Could not update the listing.')
-    })
-
-  if (loading && !data) return <LoadingBlock text="Loading your listings…" />
-  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
-  const rows = data ?? []
-  if (rows.length === 0)
-    return (
-      <div className="p-10 text-center text-sm text-[#776E67]">
-        You have not posted a crop yet. Use &quot;+ Post Available Crop&quot; to add your first listing.
-      </div>
-    )
-
-  return (
-    <>
-      {note && <div className="p-4"><Notice>{note}</Notice></div>}
-      <table>
-        <thead>
-          <tr>
-            <th>Listing</th>
-            <th>Status</th>
-            <th>Stock remaining</th>
-            <th>Price</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <b>{r.title}</b>
-                <span>
-                  {r.crop} · {r.place}
-                </span>
-              </td>
-              <td>
-                <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
-              </td>
-              <td>
-                {amount(r.quantity)} {r.unitCode}
-              </td>
-              <td>
-                <b>
-                  {peso(r.price)} / {r.unitCode}
-                </b>
-              </td>
-              <td>
-                <div className="flex gap-2">
-                  {r.status === 'ACTIVE' && (
-                    <button
-                      disabled={pending}
-                      onClick={() => change(r.id, 'WITHDRAWN')}
-                      className="table-action"
-                    >
-                      Withdraw
-                    </button>
-                  )}
-                  {r.status === 'DRAFT' && (
-                    <button
-                      disabled={pending}
-                      onClick={() => change(r.id, 'ACTIVE')}
-                      className="table-action"
-                    >
-                      Publish
-                    </button>
-                  )}
-                  {r.status === 'WITHDRAWN' && (
-                    <button
-                      disabled={pending}
-                      onClick={() => change(r.id, 'ACTIVE')}
-                      className="table-action"
-                    >
-                      Reactivate
-                    </button>
-                  )}
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </>
-  )
-}
 
 function RequestsTable() {
   const { loading, error, data, reload } = useRemote(() => getMyRequestsAction())
@@ -2197,58 +2483,114 @@ function RequestsTable() {
   const cancel = (id: number) =>
     startTransition(async () => {
       const res = await cancelRequestAction(id)
+
       if (res.ok) {
-        setNote('')
+        setNote('Request cancelled successfully.')
         reload()
-      } else setNote(res.error ?? 'Could not cancel the request.')
+      } else {
+        setNote(res.error ?? 'Could not cancel the request.')
+      }
     })
 
-  if (loading && !data) return <LoadingBlock text="Loading your requests…" />
-  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
-  const rows = data ?? []
-  if (rows.length === 0)
+  const formatDate = (date: string | null) => {
+    if (!date) return 'Not specified'
+
+    return new Intl.DateTimeFormat('en-PH', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(`${date}T00:00:00`))
+  }
+
+  if (loading && !data) {
+    return <LoadingBlock text="Loading your requests…" />
+  }
+
+  if (error) {
     return (
-      <div className="p-10 text-center text-sm text-[#776E67]">
-        You have not submitted a request yet. Use &quot;+ Submit Crop Request&quot; to add one.
+      <div className="p-6">
+        <Notice>{error}</Notice>
       </div>
     )
+  }
+
+  const rows = data ?? []
+
+  if (rows.length === 0) {
+    return (
+      <div className="p-10 text-center text-sm text-[#776E67]">
+        You have not submitted a crop request yet.
+      </div>
+    )
+  }
 
   return (
     <>
-      {note && <div className="p-4"><Notice>{note}</Notice></div>}
+      {note && (
+        <div className="p-4">
+          <Notice>{note}</Notice>
+        </div>
+      )}
+
       <table>
         <thead>
           <tr>
-            <th>Request</th>
+            <th>Crop Request</th>
+            <th>Quantity Needed</th>
+            <th>Maximum Budget</th>
+            <th>Needed By</th>
+            <th>Location</th>
+            <th>Matches</th>
             <th>Status</th>
-            <th>Needed by</th>
-            <th>Matches found</th>
             <th></th>
           </tr>
         </thead>
+
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
               <td>
-                <b>
-                  {amount(r.quantity)} {r.unitCode} of {r.crop}
-                </b>
-                <span>
-                  {r.place} · max {peso(r.budget)} / {r.unitCode}
+                <b>{r.crop || 'Crop request'}</b>
+              </td>
+
+              <td>
+                {amount(r.quantity)} {r.unitCode}
+                {r.minQuantity !== null && (
+                  <span>
+                    <br />
+                    Minimum: {amount(r.minQuantity)} {r.unitCode}
+                  </span>
+                )}
+              </td>
+
+              <td>
+                <b>{peso(r.budget)}</b> / {r.unitCode}
+              </td>
+
+              <td>{formatDate(r.neededBy)}</td>
+
+              <td>{r.place}</td>
+
+              <td>
+                <b>{r.matchCount}</b>
+                {r.newCount > 0 && (
+                  <span> ({r.newCount} new)</span>
+                )}
+              </td>
+
+              <td>
+                <span className={`status ${r.status.toLowerCase()}`}>
+                  {r.status}
                 </span>
               </td>
-              <td>
-                <span className={`status ${r.status.toLowerCase()}`}>{r.status}</span>
-              </td>
-              <td>{shortDate(r.neededBy)}</td>
-              <td>
-                <b className={r.newCount > 0 ? 'text-[#2D5A27]' : ''}>
-                  {r.newCount > 0 ? `${r.newCount} NEW` : `${r.matchCount} matches`}
-                </b>
-              </td>
+
               <td>
                 {r.status === 'OPEN' && (
-                  <button disabled={pending} onClick={() => cancel(r.id)} className="table-action">
+                  <button
+                    disabled={pending}
+                    onClick={() => cancel(r.id)}
+                    className="table-action"
+                  >
                     Cancel
                   </button>
                 )}
@@ -2261,4 +2603,163 @@ function RequestsTable() {
   )
 }
 
+function ListingsTable({
+  onEditListing,
+}: {
+  onEditListing: (id: number) => void
+}) {
+  const { loading, error, data, reload } = useRemote(() => getMyListingsAction())
+  const [pending, startTransition] = useTransition()
+  const [note, setNote] = useState('')
+
+  // Get today's date using the user's local calendar date.
+  const now = new Date()
+  const todayString = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, '0'),
+    String(now.getDate()).padStart(2, '0'),
+  ].join('-')
+
+  // Format availability dates for display.
+  const formatDate = (date: string) =>
+    new Intl.DateTimeFormat('en-PH', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    }).format(new Date(`${date}T00:00:00`))
+
+  const change = (id: number, status: string) =>
+    startTransition(async () => {
+      const res = await setListingStatusAction(id, status)
+      if (res.ok) {
+        setNote('')
+        reload()
+      } else {
+        setNote(res.error ?? 'Could not update the listing.')
+      }
+    })
+
+  if (loading && !data) return <LoadingBlock text="Loading your listings…" />
+  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
+
+  const rows = data ?? []
+
+  if (rows.length === 0)
+    return (
+      <div className="p-10 text-center text-sm text-[#776E67]">
+        You have not posted a crop yet. Use &quot;+ Post Available Crop&quot; to add your first listing.
+      </div>
+    )
+
+  return (
+    <>
+      {note && <div className="p-4"><Notice>{note}</Notice></div>}
+
+      <table>
+        <thead>
+          <tr>
+            <th>Listing</th>
+            <th>Status</th>
+            <th>Availability</th>
+            <th>Stock remaining</th>
+            <th>Price</th>
+            <th></th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {rows.map((r) => {
+            const isExpired =
+              r.status === 'ACTIVE' &&
+              r.availableUntil !== null &&
+              r.availableUntil < todayString
+
+            const displayStatus = isExpired ? 'EXPIRED' : r.status
+
+            return (
+              <tr key={r.id}>
+                <td>
+                  <b>{r.title}</b>
+                  <span>
+                    {r.crop} · {r.place}
+                  </span>
+                </td>
+
+                <td>
+                  <span
+                    className={`status ${isExpired ? 'withdrawn' : r.status.toLowerCase()}`}
+                  >
+                    {displayStatus}
+                  </span>
+                </td>
+
+                <td>
+                  <span>
+                    {formatDate(r.availableFrom)} –{' '}
+                    {r.availableUntil
+                      ? formatDate(r.availableUntil)
+                      : 'No end date'}
+                  </span>
+                </td>
+
+                <td>
+                  {amount(r.quantity)} {r.unitCode}
+                </td>
+
+                <td>
+                  <b>
+                    {peso(r.price)} / {r.unitCode}
+                  </b>
+                </td>
+
+                <td>
+                  <div className="flex gap-2">
+                    {/* Edit is now available for ALL listing statuses. */}
+                    <button
+                      disabled={pending}
+                      onClick={() => onEditListing(r.id)}
+                      className="table-action"
+                    >
+                      Edit
+                    </button>
+
+                    {r.status === 'ACTIVE' && (
+                      <button
+                        disabled={pending}
+                        onClick={() => change(r.id, 'WITHDRAWN')}
+                        className="table-action"
+                      >
+                        Withdraw
+                      </button>
+                    )}
+
+                    {r.status === 'DRAFT' && (
+                      <button
+                        disabled={pending}
+                        onClick={() => change(r.id, 'ACTIVE')}
+                        className="table-action"
+                      >
+                        Publish
+                      </button>
+                    )}
+
+                    {r.status === 'WITHDRAWN' && (
+                      <button
+                        disabled={pending}
+                        onClick={() => change(r.id, 'ACTIVE')}
+                        className="table-action"
+                      >
+                        Reactivate
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+    </>
+  )
+}
 export default App

@@ -1,0 +1,180 @@
+
+{
+  "info": {
+    "name": "CropFit REST API",
+    "description": "Postman collection for testing all 8 CropFit REST API endpoints. Configure the collection variables before testing authenticated endpoints. Use your own test records for requests that modify data.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. GET Session",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/api/session",
+        "description": "Checks whether the current visitor is authenticated. This endpoint is public."
+      }
+    },
+    {
+      "name": "2. GET Weather",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/weather?listingId={{listingId}}",
+        "description": "Gets the 3-day weather forecast for a listing's pickup location. Requires sign-in and a valid listing ID."
+      }
+    },
+    {
+      "name": "3. GET Listings",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/listings",
+        "description": "Gets active and available marketplace listings. Requires a signed-in active account."
+      }
+    },
+    {
+      "name": "4. GET Listing by ID",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/listings/{{listingId}}",
+        "description": "Gets one listing by its ID. Requires a valid listing ID."
+      }
+    },
+    {
+      "name": "5. PATCH Update Listing Status",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"status\": \"{{listingStatus}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/listings/{{listingId}}",
+        "description": "Changes the status of a listing owned by the signed-in seller. This modifies database data. Use only your own test listing."
+      }
+    },
+    {
+      "name": "6. GET My Requests",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/requests",
+        "description": "Gets the signed-in buyer's own crop requests. Requires an active buyer account."
+      }
+    },
+    {
+      "name": "7. POST Create Request",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"cropTypeId\": {{cropTypeId}},\n  \"unitId\": {{unitId}},\n  \"locationId\": {{locationId}},\n  \"quantity\": 10,\n  \"budget\": 50,\n  \"minQuantity\": 1,\n  \"neededBy\": \"2026-12-01\",\n  \"maxDistance\": 30,\n  \"notes\": \"Postman API test request\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/requests",
+        "description": "Creates a crop request and runs matching. This creates a database record. Configure valid crop, unit, and location IDs before sending."
+      }
+    },
+    {
+      "name": "8. GET Matches",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Cookie",
+            "value": "{{cookie}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/matches",
+        "description": "Gets matches for the buyer's newest open request. Requires an active buyer account. Matching is recalculated when this endpoint is called."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "cookie",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "listingId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "listingStatus",
+      "value": "DRAFT",
+      "type": "string"
+    },
+    {
+      "key": "cropTypeId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "unitId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "locationId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

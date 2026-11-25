@@ -126,9 +126,11 @@ function today() {
 const LISTING_SELECT = `
   listing_id, title, description, quantity_available, min_order_quantity,
   price_per_unit, available_from, available_until, status, created_at, location_id,
+  custom_barangay, custom_crop_name,
   crop_type_id, unit_id,
   seller_profiles ( display_name, seller_type )
 `
+
 
 type Loc = { id: number; parentId: number | null; name: string; type: string }
 
@@ -197,10 +199,24 @@ function mapListing(row: any, locs: Map<number, Loc>, catalog: Catalog): MarketL
   const unit = catalog.units.get(row.unit_id)
   const seller = one<any>(row.seller_profiles)
   const where = placeOf(locs, row.location_id)
+
+  const customCropName = str(row.custom_crop_name).trim()
+  const cropName =
+    row.crop_type_id === 11 && customCropName
+      ? customCropName
+      : crop?.name ?? ''
+
+  const customBarangay = str(row.custom_barangay)
+  const barangay = customBarangay || where.barangay
+
+  const place = customBarangay
+    ? [customBarangay, where.city].filter(Boolean).join(', ') || where.province || '—'
+    : where.label
+
   return {
     id: row.listing_id,
-    title: row.title || crop?.name || 'Crop listing',
-    crop: crop?.name ?? '',
+    title: row.title || cropName || 'Crop listing',
+    crop: cropName,
     category: crop?.category ?? '',
     price: Number(row.price_per_unit),
     unitCode: unit?.code ?? '',
@@ -213,12 +229,13 @@ function mapListing(row: any, locs: Map<number, Loc>, catalog: Catalog): MarketL
     status: row.status,
     sellerName: seller?.display_name ?? 'Seller',
     sellerType: seller?.seller_type ?? '',
-    barangay: where.barangay,
+    barangay,
     city: where.city,
     province: where.province,
-    place: where.label,
+    place,
   }
 }
+
 
 // Who is signed in, and which profiles do they have?
 async function context(supabase: Db) {
@@ -226,13 +243,17 @@ async function context(supabase: Db) {
     data: { user },
   } = await supabase.auth.getUser()
   if (!user) return null
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('users')
     .select(
       'user_id, account_status, seller_profiles ( seller_profile_id ), buyer_profiles ( buyer_profile_id )',
     )
     .eq('auth_id', user.id)
     .maybeSingle()
+  if (error) {
+    console.error('USER CONTEXT ERROR:', error.message, error.code)
+    return null
+  }
   if (!data || data.account_status !== 'ACTIVE') return null
   const seller = one<any>(data.seller_profiles)
   const buyer = one<any>(data.buyer_profiles)
@@ -241,6 +262,7 @@ async function context(supabase: Db) {
     buyerId: (buyer?.buyer_profile_id ?? null) as number | null,
   }
 }
+
 
 const SIGN_IN_AGAIN = 'Please sign in again.'
 
@@ -320,17 +342,57 @@ export async function getMyListingsAction(): Promise<Loaded<MarketListing[]>> {
   return { ok: true, data: (res.data ?? []).map((row: any) => mapListing(row, locs, catalog)) }
 }
 
+
 export async function setListingStatusAction(
   listingId: number,
   status: string,
 ): Promise<ActionState> {
-  if (!['ACTIVE', 'WITHDRAWN', 'DRAFT'].includes(status)) return { ok: false, error: 'Invalid status.' }
-  if (!whole(listingId)) return { ok: false, error: 'Invalid listing.' }
+  if (!['ACTIVE', 'WITHDRAWN', 'DRAFT'].includes(status)) {
+    return { ok: false, error: 'Invalid status.' }
+  }
+
+  if (!whole(listingId)) {
+    return { ok: false, error: 'Invalid listing.' }
+  }
 
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
-  if (!ctx.sellerId) return { ok: false, error: 'Only sellers can change listings.' }
+
+  if (!ctx.sellerId) {
+    return { ok: false, error: 'Only sellers can change listings.' }
+  }
+
+  // Verify ownership and retrieve the availability end date.
+  const { data: listing, error: lookupError } = await supabase
+    .from('crop_listings')
+    .select('available_until')
+    .eq('listing_id', listingId)
+    .eq('seller_profile_id', ctx.sellerId)
+    .maybeSingle()
+
+  if (lookupError) {
+    console.error('LISTING LOOKUP ERROR:', lookupError.message, lookupError.code)
+    return { ok: false, error: 'Could not verify the listing.' }
+  }
+
+  if (!listing) {
+    return { ok: false, error: 'Listing not found.' }
+  }
+
+  // Do not allow expired listings to become active.
+  if (
+    status === 'ACTIVE' &&
+    listing.available_until !== null &&
+    listing.available_until < today()
+  ) {
+    return {
+      ok: false,
+      error:
+        'This listing has expired. Please edit its availability dates before publishing or reactivating it.',
+    }
+  }
 
   const { data, error } = await supabase
     .from('crop_listings')
@@ -343,46 +405,77 @@ export async function setListingStatusAction(
     console.error('LISTING STATUS ERROR:', error.message, error.code)
     return { ok: false, error: 'Could not update the listing.' }
   }
-  if (!data || data.length === 0) return { ok: false, error: 'Listing not found.' }
+
+  if (!data || data.length === 0) {
+    return { ok: false, error: 'Listing not found.' }
+  }
+
   return { ok: true }
 }
+
 
 // ---------- Seller: open buyer requests ----------
 
 export async function getBuyerRequestsAction(): Promise<Loaded<BuyerRequestView[]>> {
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
-  if (!ctx.sellerId) return { ok: false, error: 'Only seller accounts can browse buyer requests.' }
+
+  if (!ctx.sellerId) {
+    return {
+      ok: false,
+      error: 'Only seller accounts can browse buyer requests.',
+    }
+  }
 
   const [res, locs] = await Promise.all([
-    supabase.rpc('list_open_requests'),
+    supabase.rpc('list_open_requests_with_custom_barangay'),
     loadLocations(supabase),
   ])
+
   if (res.error) {
     console.error('BUYER REQUESTS ERROR:', res.error.message, res.error.code)
     return { ok: false, error: 'Could not load buyer requests.' }
   }
+
   return {
     ok: true,
-    data: ((res.data ?? []) as any[]).map((row) => ({
-      id: row.request_id,
-      crop: row.crop_name,
-      category: row.category,
-      unitCode: row.unit_code,
-      unitName: row.unit_name,
-      quantity: Number(row.quantity_needed),
-      minQuantity: row.min_quantity_acceptable === null ? null : Number(row.min_quantity_acceptable),
-      budget: Number(row.budget_per_unit_max),
-      neededBy: row.needed_by ?? null,
-      maxDistanceKm: row.max_distance_km === null ? null : Number(row.max_distance_km),
-      notes: row.notes ?? '',
-      createdAt: row.created_at,
-      buyerName: row.buyer_name ?? 'Buyer',
-      buyerType: row.buyer_type ?? '',
-      place: placeOf(locs, row.location_id).label,
-      fittingListings: Number(row.fitting_listings ?? 0),
-    })),
+    data: ((res.data ?? []) as any[]).map((row) => {
+      const where = placeOf(locs, row.location_id)
+      const customBarangay = str(row.custom_barangay)
+
+      const place = customBarangay
+        ? [customBarangay, where.city].filter(Boolean).join(', ') ||
+          where.province ||
+          '—'
+        : where.label
+
+      return {
+        id: row.request_id,
+        crop: row.crop_name,
+        category: row.category,
+        unitCode: row.unit_code,
+        unitName: row.unit_name,
+        quantity: Number(row.quantity_needed),
+        minQuantity:
+          row.min_quantity_acceptable === null
+            ? null
+            : Number(row.min_quantity_acceptable),
+        budget: Number(row.budget_per_unit_max),
+        neededBy: row.needed_by ?? null,
+        maxDistanceKm:
+          row.max_distance_km === null
+            ? null
+            : Number(row.max_distance_km),
+        notes: row.notes ?? '',
+        createdAt: row.created_at,
+        buyerName: row.buyer_name ?? 'Buyer',
+        buyerType: row.buyer_type ?? '',
+        place,
+        fittingListings: Number(row.fitting_listings ?? 0),
+      }
+    }),
   }
 }
 
@@ -408,12 +501,25 @@ export async function getSellerFitAction(requestId: number): Promise<Loaded<FitI
   }
 }
 
+
+
 // ---------- Buyer: requests ----------
 
 export async function createRequestAction(input: Record<string, string>): Promise<ActionState> {
   const cropTypeId = whole(input.cropTypeId)
   const unitId = whole(input.unitId)
+
+  const isOtherCrop = cropTypeId === 11
+  const customCropName = isOtherCrop
+    ? str(input.customCropName).trim().replace(/\s+/g, ' ').slice(0, 150)
+    : ''
+
+  const isOtherBarangay = input.barangayId === 'other'
   const locationId = whole(input.locationId)
+  const customBarangay = isOtherBarangay
+    ? str(input.customBarangay).slice(0, 150)
+    : ''
+
   const quantity = num(input.quantity)
   const minQuantity = num(input.minQuantity)
   const budget = num(input.budget)
@@ -424,26 +530,38 @@ export async function createRequestAction(input: Record<string, string>): Promis
   const notes = str(input.notes).slice(0, 1000)
 
   const fieldErrors: Record<string, string> = {}
+
   if (!cropTypeId) fieldErrors.cropTypeId = 'Choose a crop type.'
+  if (isOtherCrop && !customCropName)
+    fieldErrors.customCropName = 'Enter the name of your custom crop.'
   if (!unitId) fieldErrors.unitId = 'Choose a unit.'
   if (!locationId) fieldErrors.locationId = 'Choose the delivery province, city and barangay.'
+  if (isOtherBarangay && !customBarangay)
+    fieldErrors.customBarangay = 'Enter your barangay name.'
+
   if (quantity === null || !Number.isFinite(quantity) || quantity <= 0)
     fieldErrors.quantity = 'Enter a quantity greater than 0.'
+
   if (
     minQuantity !== null &&
     (!Number.isFinite(minQuantity) || minQuantity <= 0 || (quantity !== null && minQuantity > quantity))
   )
     fieldErrors.minQuantity = 'Minimum quantity must be greater than 0 and not more than the quantity needed.'
+
   if (budget === null || !Number.isFinite(budget) || budget <= 0)
     fieldErrors.budget = 'Enter a maximum budget greater than 0.'
+
   if (neededBy && (!isDate(neededBy) || neededBy < today()))
     fieldErrors.neededBy = 'The date needed cannot be in the past.'
+
   if (maxDistance !== null && (!Number.isFinite(maxDistance) || maxDistance <= 0 || maxDistance > 500))
     fieldErrors.maxDistance = 'Maximum distance must be between 1 and 500 km.'
+
   if (Object.keys(fieldErrors).length) return { ok: false, fieldErrors }
 
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
   if (!ctx.buyerId) return { ok: false, error: 'Only buyer accounts can submit requests.' }
 
@@ -452,8 +570,10 @@ export async function createRequestAction(input: Record<string, string>): Promis
     .insert({
       buyer_profile_id: ctx.buyerId,
       crop_type_id: cropTypeId,
+      custom_crop_name: customCropName || null,
       unit_id: unitId,
       location_id: locationId,
+      custom_barangay: customBarangay || null,
       quantity_needed: quantity,
       min_quantity_acceptable: minQuantity,
       budget_per_unit_max: budget,
@@ -467,16 +587,21 @@ export async function createRequestAction(input: Record<string, string>): Promis
 
   if (error) {
     console.error('REQUEST ERROR:', error.message, error.code)
+
     if (error.code === '23503')
       return { ok: false, error: 'That crop cannot be requested in that unit, or the location is invalid.' }
+
     if (error.code === '23514')
       return { ok: false, error: 'One of the values is not allowed. Check quantity, budget and dates.' }
+
     return { ok: false, error: 'We could not save the request. Please try again.' }
   }
 
   const requestId = data.request_id as number
   const matched = await supabase.rpc('compute_matches', { p_request_id: requestId })
-  if (matched.error) console.error('MATCH ERROR:', matched.error.message, matched.error.code)
+
+  if (matched.error)
+    console.error('MATCH ERROR:', matched.error.message, matched.error.code)
 
   return {
     ok: true,
@@ -488,15 +613,17 @@ export async function createRequestAction(input: Record<string, string>): Promis
 export async function getMyRequestsAction(): Promise<Loaded<MyRequest[]>> {
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
-  if (!ctx.buyerId) return { ok: false, error: 'This account has no buyer profile.' }
+  if (!ctx.buyerId) {
+    return { ok: false, error: 'This account has no buyer profile.' }
+  }
 
   const [res, locs, catalog] = await Promise.all([
     supabase
       .from('crop_requests')
       .select(
-        `request_id, quantity_needed, min_quantity_acceptable, budget_per_unit_max, needed_by,
-         max_distance_km, status, created_at, location_id, crop_type_id, unit_id`,
+        'request_id, quantity_needed, min_quantity_acceptable, budget_per_unit_max, needed_by, max_distance_km, status, created_at, location_id, custom_barangay, crop_type_id, custom_crop_name, unit_id',
       )
       .eq('buyer_profile_id', ctx.buyerId)
       .order('created_at', { ascending: false })
@@ -504,70 +631,135 @@ export async function getMyRequestsAction(): Promise<Loaded<MyRequest[]>> {
     loadLocations(supabase),
     loadCatalog(supabase),
   ])
+
   if (res.error) {
     console.error('MY REQUESTS ERROR:', res.error.message, res.error.code)
     return { ok: false, error: 'Could not load your requests.' }
   }
 
-  const rows = (res.data ?? []) as any[]
-  const ids = rows.map((r) => r.request_id as number)
-  const counts = new Map<number, { total: number; fresh: number }>()
-  if (ids.length) {
-    const matches = await supabase
+  const rows = res.data ?? []
+  const requestIds = rows.map((r) => r.request_id)
+
+  let matchRows: { request_id: number; buyer_status: string }[] = []
+
+  if (requestIds.length > 0) {
+    const { data, error } = await supabase
       .from('match_results')
       .select('request_id, buyer_status')
-      .in('request_id', ids)
-    for (const m of (matches.data ?? []) as any[]) {
-      const entry = counts.get(m.request_id) ?? { total: 0, fresh: 0 }
-      entry.total++
-      if (m.buyer_status === 'NEW') entry.fresh++
-      counts.set(m.request_id, entry)
+      .in('request_id', requestIds)
+
+    if (error) {
+      console.error('MY REQUEST MATCHES ERROR:', error.message, error.code)
+    } else {
+      matchRows = (data ?? []) as typeof matchRows
     }
+  }
+
+  const matchCounts = new Map<number, { total: number; newCount: number }>()
+
+  for (const match of matchRows) {
+    const count = matchCounts.get(match.request_id) ?? {
+      total: 0,
+      newCount: 0,
+    }
+
+    count.total += 1
+
+    if (match.buyer_status === 'NEW') {
+      count.newCount += 1
+    }
+
+    matchCounts.set(match.request_id, count)
   }
 
   return {
     ok: true,
-    data: rows.map((r) => ({
-      id: r.request_id,
-      crop: catalog.crops.get(r.crop_type_id)?.name ?? '',
-      quantity: Number(r.quantity_needed),
-      minQuantity: r.min_quantity_acceptable === null ? null : Number(r.min_quantity_acceptable),
-      budget: Number(r.budget_per_unit_max),
-      unitCode: catalog.units.get(r.unit_id)?.code ?? '',
-      unitName: catalog.units.get(r.unit_id)?.name ?? '',
-      neededBy: r.needed_by ?? null,
-      maxDistanceKm: r.max_distance_km === null ? null : Number(r.max_distance_km),
-      status: r.status,
-      place: placeOf(locs, r.location_id).label,
-      matchCount: counts.get(r.request_id)?.total ?? 0,
-      newCount: counts.get(r.request_id)?.fresh ?? 0,
-    })),
+    data: rows.map((r): MyRequest => {
+      const where = placeOf(locs, r.location_id)
+      const customBarangay = str(r.custom_barangay)
+
+      const place = customBarangay
+        ? [customBarangay, where.city].filter(Boolean).join(', ') ||
+          where.province ||
+          '—'
+        : where.label
+
+      const customCropName = str(r.custom_crop_name).trim()
+      const cropName =
+        r.crop_type_id === 11 && customCropName
+          ? customCropName
+          : catalog.crops.get(r.crop_type_id)?.name ?? ''
+
+      const counts = matchCounts.get(r.request_id) ?? {
+        total: 0,
+        newCount: 0,
+      }
+
+      return {
+        id: r.request_id,
+        crop: cropName,
+        quantity: Number(r.quantity_needed),
+        minQuantity:
+          r.min_quantity_acceptable === null
+            ? null
+            : Number(r.min_quantity_acceptable),
+        budget: Number(r.budget_per_unit_max),
+        unitCode: catalog.units.get(r.unit_id)?.code ?? '',
+        unitName: catalog.units.get(r.unit_id)?.name ?? '',
+        neededBy: r.needed_by ?? null,
+        maxDistanceKm:
+          r.max_distance_km === null
+            ? null
+            : Number(r.max_distance_km),
+        status: r.status,
+        place,
+        matchCount: counts.total,
+        newCount: counts.newCount,
+      }
+    }),
   }
 }
 
-export async function cancelRequestAction(requestId: number): Promise<ActionState> {
-  if (!whole(requestId)) return { ok: false, error: 'Invalid request.' }
+
+export async function cancelRequestAction(
+  requestId: number,
+): Promise<ActionState> {
+  if (!Number.isInteger(requestId) || requestId <= 0) {
+    return { ok: false, error: 'Invalid request ID.' }
+  }
+
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
-  if (!ctx.buyerId) return { ok: false, error: 'Only buyers can cancel requests.' }
+
+  if (!ctx.buyerId) {
+    return { ok: false, error: 'Only buyers can cancel requests.' }
+  }
 
   const { data, error } = await supabase
     .from('crop_requests')
-    .update({ status: 'CANCELLED', updated_at: new Date().toISOString() })
+    .update({ status: 'CANCELLED' })
     .eq('request_id', requestId)
     .eq('buyer_profile_id', ctx.buyerId)
     .eq('status', 'OPEN')
     .select('request_id')
+    .maybeSingle()
 
   if (error) {
-    console.error('CANCEL ERROR:', error.message, error.code)
-    return { ok: false, error: 'Could not cancel the request.' }
+    console.error('CANCEL REQUEST ERROR:', error.message, error.code)
+    return { ok: false, error: 'Could not cancel the request. Please try again.' }
   }
-  if (!data || data.length === 0) return { ok: false, error: 'Only open requests can be cancelled.' }
+
+  if (!data) {
+    return {
+      ok: false,
+      error: 'This request cannot be cancelled. It may already be closed.',
+    }
+  }
+
   return { ok: true }
 }
-
 // ---------- Buyer: matches ----------
 
 async function openRequestsOf(
@@ -578,19 +770,37 @@ async function openRequestsOf(
 ) {
   const { data, error } = await supabase
     .from('crop_requests')
-    .select('request_id, quantity_needed, budget_per_unit_max, location_id, crop_type_id, unit_id')
+    .select(
+      'request_id, quantity_needed, budget_per_unit_max, location_id, custom_barangay, crop_type_id, custom_crop_name, unit_id',
+    )
     .eq('buyer_profile_id', buyerId)
     .eq('status', 'OPEN')
     .order('created_at', { ascending: false })
-  if (error) console.error('OPEN REQUESTS ERROR:', error.message, error.code)
-  return ((data ?? []) as any[]).map(
-    (r): OpenRequest => ({
+
+  if (error)
+    console.error('OPEN REQUESTS ERROR:', error.message, error.code)
+
+  return ((data ?? []) as any[]).map((r): OpenRequest => {
+    const where = placeOf(locs, r.location_id)
+    const customBarangay = str(r.custom_barangay)
+
+    const place = customBarangay
+      ? [customBarangay, where.city].filter(Boolean).join(', ') || where.province || '—'
+      : where.label
+
+    const customCropName = str(r.custom_crop_name).trim()
+    const cropName =
+      r.crop_type_id === 11 && customCropName
+        ? customCropName
+        : catalog.crops.get(r.crop_type_id)?.name ?? 'crop'
+
+    return {
       id: r.request_id,
-      label: `Request #${r.request_id}: ${Number(r.quantity_needed)} ${catalog.units.get(r.unit_id)?.code ?? ''} of ${
-        catalog.crops.get(r.crop_type_id)?.name ?? 'crop'
-      } in ${placeOf(locs, r.location_id).label} — max ₱${Number(r.budget_per_unit_max).toFixed(2)}`,
-    }),
-  )
+      label: `Request #${r.request_id}: ${Number(r.quantity_needed)} ${
+        catalog.units.get(r.unit_id)?.code ?? ''
+      } of ${cropName} in ${place} — max ₱${Number(r.budget_per_unit_max).toFixed(2)}`,
+    }
+  })
 }
 
 export async function getMyOpenRequestsAction(): Promise<Loaded<OpenRequest[]>> {
@@ -602,22 +812,38 @@ export async function getMyOpenRequestsAction(): Promise<Loaded<OpenRequest[]>> 
   return { ok: true, data: await openRequestsOf(supabase, ctx.buyerId, locs, catalog) }
 }
 
+
 export async function getMatchDashboardAction(
   requestId: number | null,
 ): Promise<Loaded<{ requests: OpenRequest[]; selectedId: number | null; matches: MatchItem[] }>> {
   const supabase = await createClient()
   const ctx = await context(supabase)
-  if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
-  if (!ctx.buyerId) return { ok: false, error: 'This account has no buyer profile.' }
 
-  const [locs, catalog] = await Promise.all([loadLocations(supabase), loadCatalog(supabase)])
+  if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
+  if (!ctx.buyerId) {
+    return { ok: false, error: 'This account has no buyer profile.' }
+  }
+
+  const [locs, catalog] = await Promise.all([
+    loadLocations(supabase),
+    loadCatalog(supabase),
+  ])
+
   const requests = await openRequestsOf(supabase, ctx.buyerId, locs, catalog)
   const selected = requests.find((r) => r.id === requestId) ?? requests[0] ?? null
-  if (!selected) return { ok: true, data: { requests, selectedId: null, matches: [] } }
+
+  if (!selected) {
+    return { ok: true, data: { requests, selectedId: null, matches: [] } }
+  }
 
   // Refresh the matches so new listings are included.
-  const refreshed = await supabase.rpc('compute_matches', { p_request_id: selected.id })
-  if (refreshed.error) console.error('MATCH REFRESH ERROR:', refreshed.error.message, refreshed.error.code)
+  const refreshed = await supabase.rpc('compute_matches', {
+    p_request_id: selected.id,
+  })
+
+  if (refreshed.error) {
+    console.error('MATCH REFRESH ERROR:', refreshed.error.message, refreshed.error.code)
+  }
 
   const { data, error } = await supabase
     .from('match_results')
@@ -634,9 +860,11 @@ export async function getMatchDashboardAction(
   }
 
   const matches: MatchItem[] = []
+
   for (const row of (data ?? []) as any[]) {
     const listing = one<any>(row.crop_listings)
     if (!listing) continue
+
     matches.push({
       matchId: row.match_id,
       score: Number(row.match_score),
@@ -648,14 +876,30 @@ export async function getMatchDashboardAction(
       listing: mapListing(listing, locs, catalog),
     })
   }
-  return { ok: true, data: { requests, selectedId: selected.id, matches } }
+
+  return {
+    ok: true,
+    data: {
+      requests,
+      selectedId: selected.id,
+      matches,
+    },
+  }
 }
 
-export async function setMatchStatusAction(matchId: number, status: string): Promise<ActionState> {
-  if (!['NEW', 'VIEWED', 'DISMISSED'].includes(status)) return { ok: false, error: 'Invalid status.' }
+export async function setMatchStatusAction(
+  matchId: number,
+  status: string,
+): Promise<ActionState> {
+  if (!['NEW', 'VIEWED', 'DISMISSED'].includes(status)) {
+    return { ok: false, error: 'Invalid status.' }
+  }
+
   if (!whole(matchId)) return { ok: false, error: 'Invalid match.' }
+
   const supabase = await createClient()
   const ctx = await context(supabase)
+
   if (!ctx) return { ok: false, error: SIGN_IN_AGAIN }
   if (!ctx.buyerId) return { ok: false, error: 'Only buyers can do this.' }
 
@@ -669,9 +913,14 @@ export async function setMatchStatusAction(matchId: number, status: string): Pro
     console.error('MATCH STATUS ERROR:', error.message, error.code)
     return { ok: false, error: 'Could not update the match.' }
   }
-  if (!data || data.length === 0) return { ok: false, error: 'Match not found.' }
+
+  if (!data || data.length === 0) {
+    return { ok: false, error: 'Match not found.' }
+  }
+
   return { ok: true }
 }
+
 
 // "Request match" from the listing drawer: run the matching for one of the buyer's open
 // requests and report how this listing scored.

@@ -1,6 +1,6 @@
 'use server'
 
-import { appAuth } from '@/lib/app-auth'
+import { appAuth, LoginUnavailableError } from '@/lib/app-auth'
 import { createClient } from '@/lib/supabase/server'
 
 export type AuthState = {
@@ -28,7 +28,13 @@ export async function loginAction(_: AuthState, form: FormData): Promise<AuthSta
   try {
     await appAuth.login(email, password, form.get('remember') === 'on')
     return { ok: true }
-  } catch {
+   } catch (error) {
+    if (error instanceof LoginUnavailableError) {
+      return {
+        ok: false,
+        error: 'We could not reach the server to finish signing you in. Please check your connection and try again.',
+      }
+    }
     return { ok: false, error: 'The email or password you entered is incorrect.' }
   }
 }

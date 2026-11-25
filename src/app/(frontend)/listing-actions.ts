@@ -19,6 +19,21 @@ export type ListingState = {
   listingId?: number
 }
 
+export type DraftListingData = {
+  title: string
+  cropTypeId: number
+  customCropName: string
+  unitId: number
+  locationId: number
+  customBarangay: string
+  quantity: number
+  minOrder: number | null
+  price: number
+  availableFrom: string
+  availableUntil: string
+  description: string
+}
+
 function one<T>(value: T | T[] | null | undefined): T | null {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null)
 }
@@ -96,12 +111,24 @@ export async function getCatalogAction(): Promise<CatalogData | null> {
   return { crops, locations }
 }
 
+
 // Saves one listing for the logged-in seller.
 export async function createListingAction(input: Record<string, string>): Promise<ListingState> {
   const status = input.status === 'ACTIVE' ? 'ACTIVE' : 'DRAFT'
   const cropTypeId = id(input.cropTypeId)
   const unitId = id(input.unitId)
   const locationId = id(input.locationId)
+
+  const isOtherCrop = cropTypeId === 11
+  const customCropName = isOtherCrop
+    ? str(input.customCropName).trim().replace(/\s+/g, ' ').slice(0, 150)
+    : ''
+
+  const isOtherBarangay = input.barangayId === 'other'
+  const customBarangay = isOtherBarangay
+    ? str(input.customBarangay).trim().slice(0, 150)
+    : ''
+
   const quantity = num(input.quantity)
   const price = num(input.price)
   const minOrder = num(input.minOrder)
@@ -112,27 +139,41 @@ export async function createListingAction(input: Record<string, string>): Promis
   const description = str(input.description).slice(0, 2000)
 
   const fieldErrors: Record<string, string> = {}
+
   if (!cropTypeId) fieldErrors.cropTypeId = 'Choose a crop type.'
+  if (isOtherCrop && !customCropName)
+    fieldErrors.customCropName = 'Enter the name of your custom crop.'
   if (!unitId) fieldErrors.unitId = 'Choose a selling unit.'
   if (!locationId) fieldErrors.locationId = 'Choose the province, city and barangay.'
+  if (isOtherBarangay && !customBarangay)
+    fieldErrors.customBarangay = 'Enter your barangay name.'
+
   if (quantity === null || !Number.isFinite(quantity) || quantity <= 0)
     fieldErrors.quantity = 'Enter a quantity greater than 0.'
+
   if (price === null || !Number.isFinite(price) || price <= 0)
     fieldErrors.price = 'Enter a price greater than 0.'
+
   if (
     minOrder !== null &&
     (!Number.isFinite(minOrder) || minOrder < 0 || (quantity !== null && minOrder > quantity))
   )
     fieldErrors.minOrder = 'Minimum order must be between 0 and the quantity available.'
-  if (!isDate(availableFrom)) fieldErrors.availableFrom = 'Choose the date it becomes available.'
+
+  if (!isDate(availableFrom))
+    fieldErrors.availableFrom = 'Choose the date it becomes available.'
+
   if (availableUntil && (!isDate(availableUntil) || availableUntil < availableFrom))
     fieldErrors.availableUntil = 'The end date cannot be before the start date.'
+
   if (Object.keys(fieldErrors).length) return { ok: false, fieldErrors }
 
   const supabase = await createClient()
+
   const {
     data: { user },
   } = await supabase.auth.getUser()
+
   if (!user) return { ok: false, error: 'Please sign in again.' }
 
   const { data: me } = await supabase
@@ -142,8 +183,12 @@ export async function createListingAction(input: Record<string, string>): Promis
     .maybeSingle()
 
   const seller = one<any>(me?.seller_profiles)
-  if (!me || !seller) return { ok: false, error: 'Only seller accounts can post listings.' }
-  if (me.account_status !== 'ACTIVE') return { ok: false, error: 'This account is suspended.' }
+
+  if (!me || !seller)
+    return { ok: false, error: 'Only seller accounts can post listings.' }
+
+  if (me.account_status !== 'ACTIVE')
+    return { ok: false, error: 'This account is suspended.' }
 
   // created_at and updated_at fill themselves in (the database default is CURRENT_TIMESTAMP).
   const { data, error } = await supabase
@@ -151,8 +196,10 @@ export async function createListingAction(input: Record<string, string>): Promis
     .insert({
       seller_profile_id: seller.seller_profile_id,
       crop_type_id: cropTypeId,
+      custom_crop_name: customCropName || null,
       unit_id: unitId,
       location_id: locationId,
+      custom_barangay: customBarangay || null,
       title: title || null,
       description: description || null,
       quantity_available: quantity,
@@ -167,12 +214,270 @@ export async function createListingAction(input: Record<string, string>): Promis
 
   if (error) {
     console.error('LISTING ERROR:', error.message, error.code)
+
     if (error.code === '23503')
       return { ok: false, error: 'That crop cannot be sold in that unit, or the location is invalid.' }
+
     if (error.code === '23514')
       return { ok: false, error: 'One of the values is not allowed. Check quantity, price and dates.' }
+
     return { ok: false, error: 'We could not save the listing. Please try again.' }
   }
 
   return { ok: true, listingId: data.listing_id as number }
+}
+
+
+// Loads an existing listing belonging to the logged-in seller,
+// regardless of whether it is DRAFT, ACTIVE, or WITHDRAWN.
+export async function getDraftListingAction(
+  listingId: number,
+): Promise<{ ok: true; data: DraftListingData } | { ok: false; error: string }> {
+  const supabase = await createClient()
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    return { ok: false, error: 'Please sign in again.' }
+  }
+
+  const { data: me } = await supabase
+    .from('users')
+    .select('account_status, seller_profiles ( seller_profile_id )')
+    .eq('auth_id', user.id)
+    .maybeSingle()
+
+  const seller = one<any>(me?.seller_profiles)
+
+  if (!me || !seller) {
+    return { ok: false, error: 'Only seller accounts can edit listings.' }
+  }
+
+  if (me.account_status !== 'ACTIVE') {
+    return { ok: false, error: 'This account is suspended.' }
+  }
+
+  const { data, error } = await supabase
+    .from('crop_listings')
+    .select(`
+      title,
+      crop_type_id,
+      custom_crop_name,
+      unit_id,
+      location_id,
+      custom_barangay,
+      quantity_available,
+      min_order_quantity,
+      price_per_unit,
+      available_from,
+      available_until,
+      description
+    `)
+    .eq('listing_id', listingId)
+    .eq('seller_profile_id', seller.seller_profile_id)
+    .in('status', ['DRAFT', 'ACTIVE', 'WITHDRAWN'])
+    .maybeSingle()
+
+  if (error || !data) {
+    return { ok: false, error: 'Listing not found or you do not have permission to edit it.' }
+  }
+
+  return {
+    ok: true,
+    data: {
+      title: data.title ?? '',
+      cropTypeId: data.crop_type_id,
+      customCropName: data.custom_crop_name ?? '',
+      unitId: data.unit_id,
+      locationId: data.location_id,
+      customBarangay: data.custom_barangay ?? '',
+      quantity: Number(data.quantity_available),
+      minOrder:
+        data.min_order_quantity === null
+          ? null
+          : Number(data.min_order_quantity),
+      price: Number(data.price_per_unit),
+      availableFrom: data.available_from,
+      availableUntil: data.available_until ?? '',
+      description: data.description ?? '',
+    },
+  }
+}
+
+
+// Updates an existing draft owned by the currently logged-in seller.
+export async function updateDraftListingAction(
+  listingId: number,
+  input: Record<string, string>,
+): Promise<ListingState> {
+  if (!Number.isInteger(listingId) || listingId <= 0) {
+    return { ok: false, error: 'Invalid listing.' }
+  }
+
+  const cropTypeId = id(input.cropTypeId)
+  const unitId = id(input.unitId)
+  const locationId = id(input.locationId)
+
+  const isOtherCrop = cropTypeId === 11
+  const customCropName = isOtherCrop
+    ? str(input.customCropName).replace(/\s+/g, ' ').slice(0, 150)
+    : ''
+
+  const isOtherBarangay = input.barangayId === 'other'
+  const customBarangay = isOtherBarangay
+    ? str(input.customBarangay).slice(0, 150)
+    : ''
+
+  const quantity = num(input.quantity)
+  const price = num(input.price)
+  const minOrder = num(input.minOrder)
+
+  const availableFrom = str(input.availableFrom)
+  const untilText = str(input.availableUntil)
+  const availableUntil = untilText === '' ? null : untilText
+
+  const title = str(input.title).slice(0, 150)
+  const description = str(input.description).slice(0, 2000)
+
+  const fieldErrors: Record<string, string> = {}
+
+  if (!cropTypeId) {
+    fieldErrors.cropTypeId = 'Choose a crop type.'
+  }
+
+  if (isOtherCrop && !customCropName) {
+    fieldErrors.customCropName = 'Enter the name of your custom crop.'
+  }
+
+  if (!unitId) {
+    fieldErrors.unitId = 'Choose a selling unit.'
+  }
+
+  if (!locationId) {
+    fieldErrors.locationId = 'Choose the province, city and barangay.'
+  }
+
+  if (isOtherBarangay && !customBarangay) {
+    fieldErrors.customBarangay = 'Enter your barangay name.'
+  }
+
+  if (quantity === null || !Number.isFinite(quantity) || quantity <= 0) {
+    fieldErrors.quantity = 'Enter a quantity greater than 0.'
+  }
+
+  if (price === null || !Number.isFinite(price) || price <= 0) {
+    fieldErrors.price = 'Enter a price greater than 0.'
+  }
+
+  if (
+    minOrder !== null &&
+    (!Number.isFinite(minOrder) ||
+      minOrder < 0 ||
+      (quantity !== null && minOrder > quantity))
+  ) {
+    fieldErrors.minOrder =
+      'Minimum order must be between 0 and the quantity available.'
+  }
+
+  if (!isDate(availableFrom)) {
+    fieldErrors.availableFrom = 'Choose the date it becomes available.'
+  }
+
+  if (
+    availableUntil &&
+    (!isDate(availableUntil) || availableUntil < availableFrom)
+  ) {
+    fieldErrors.availableUntil =
+      'The end date cannot be before the start date.'
+  }
+
+  if (Object.keys(fieldErrors).length) {
+    return { ok: false, fieldErrors }
+  }
+
+  const supabase = await createClient()
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) {
+    return { ok: false, error: 'Please sign in again.' }
+  }
+
+  const { data: me } = await supabase
+    .from('users')
+    .select('account_status, seller_profiles ( seller_profile_id )')
+    .eq('auth_id', user.id)
+    .maybeSingle()
+
+  const seller = one<any>(me?.seller_profiles)
+
+  if (!me || !seller) {
+    return { ok: false, error: 'Only seller accounts can edit listings.' }
+  }
+
+  if (me.account_status !== 'ACTIVE') {
+    return { ok: false, error: 'This account is suspended.' }
+  }
+
+  const { data, error } = await supabase
+    .from('crop_listings')
+    .update({
+      crop_type_id: cropTypeId,
+      custom_crop_name: customCropName || null,
+      unit_id: unitId,
+      location_id: locationId,
+      custom_barangay: customBarangay || null,
+      title: title || null,
+      description: description || null,
+      quantity_available: quantity,
+      min_order_quantity: minOrder,
+      price_per_unit: price,
+      available_from: availableFrom,
+      available_until: availableUntil,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('listing_id', listingId)
+    .eq('seller_profile_id', seller.seller_profile_id)
+    .in('status', ['DRAFT', 'ACTIVE', 'WITHDRAWN'])
+    .select('listing_id')
+    .maybeSingle()
+
+  if (error) {
+    console.error('UPDATE DRAFT ERROR:', error.message, error.code)
+
+    if (error.code === '23503') {
+      return {
+        ok: false,
+        error: 'That crop cannot be sold in that unit, or the location is invalid.',
+      }
+    }
+
+    if (error.code === '23514') {
+      return {
+        ok: false,
+        error: 'One of the values is not allowed. Check quantity, price and dates.',
+      }
+    }
+
+    return {
+      ok: false,
+      error: 'We could not update the draft. Please try again.',
+    }
+  }
+
+  if (!data) {
+    return {
+      ok: false,
+      error: 'Draft listing not found or it can no longer be edited.',
+    }
+  }
+
+  return {
+    ok: true,
+    listingId: data.listing_id as number,
+  }
 }
