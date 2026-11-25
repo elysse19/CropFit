@@ -2,7 +2,7 @@
 
 CropFit is a web-based agricultural marketplace platform that connects crop sellers and buyers. It allows sellers to publish crop listings and buyers to submit crop requests, discover suitable listings, and connect with potential sellers through a matching system.
 
-**Live Application:** https://crop-dgwxshpbj-crop-fit.vercel.app/
+**Live Application:** https://crop-fit-ten.vercel.app/.
 
 ---
 
@@ -18,8 +18,9 @@ CropFit is a web-based agricultural marketplace platform that connects crop sell
 8. [Database Documentation](#database-documentation)
 9. [REST API Documentation](#rest-api-documentation)
 10. [Postman API Testing](#postman-api-testing)
-11. [Deployment](#deployment)
-12. [Project Structure](#project-structure)
+11. [User Manual](#user-manual)
+12. [Deployment](#deployment)
+13. [Project Structure](#project-structure)
 
 ---
 
@@ -286,6 +287,14 @@ Use valid test records from your configured database.
 For authenticated requests, provide your own valid session cookie in the `cookie` variable. Never share or commit authentication cookies.
 
 Requests that create or modify records should use appropriate test accounts and test data.
+
+## User Manual
+
+The complete user guide for the CropFit Agricultural Marketplace Platform is available in:
+
+`docs/USER_MANUAL.md`
+
+The manual explains how Buyers and Sellers can access and use the main system features, including browsing crop listings, submitting crop requests, viewing recommended matches, and managing seller listings.
 
 ## Deployment
 
