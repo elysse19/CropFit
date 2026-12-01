@@ -120,7 +120,12 @@ export async function GET(request: Request) {
     )
   }
   if (!response.ok) {
-    console.warn('WEATHER: service answered', response.status)
+    const errorBody = await response.text().catch(() => '')
+    console.warn(
+      'WEATHER: service answered',
+      response.status,
+      errorBody.slice(0, 500),
+    )
     return reply({ error: 'The weather service had a problem.' }, 502)
   }
 
