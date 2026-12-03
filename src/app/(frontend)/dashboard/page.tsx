@@ -1,3 +1,5 @@
+//Dashboard page route /dashboard
+
 import { redirect } from 'next/navigation'
 import CropFitApp from '@/components/CropFitApp'
 import { SuspendedView } from '@/components/SuspendedView'

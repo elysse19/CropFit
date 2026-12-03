@@ -1,3 +1,5 @@
+//Registration page route /signup
+
 import { redirect } from 'next/navigation'
 import { SignupView } from '@/components/AuthExperience'
 import { appAuth } from '@/lib/app-auth'
