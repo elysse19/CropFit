@@ -118,7 +118,7 @@ export function LoginView() {
             Welcome back
           </p>
 
-          <h2 className="mt-2 font-serif text-4xl text-[#4D352B]">Welcome to CropFit</h2>
+          <h2 className="mt-2 font-serif text-4xl text-[#4D352B]">Sign in to CropFit</h2>
 
           <p className="mt-2 text-sm leading-6 text-[#7C7269]">
             Access your listings, requests, and best local matches.
