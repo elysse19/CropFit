@@ -1,5 +1,3 @@
-//Dashboard page route /dashboard
-
 import { redirect } from 'next/navigation'
 import CropFitApp from '@/components/CropFitApp'
 import { SuspendedView } from '@/components/SuspendedView'
@@ -11,6 +9,7 @@ export default async function DashboardPage() {
   if (user.accountStatus === 'SUSPENDED') {
     return <SuspendedView name={user.fullName} email={user.email} />
   }
+  if (user.roles.includes('ADMIN')) redirect('/admin')
 
   return (
     <CropFitApp

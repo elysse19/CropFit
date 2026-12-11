@@ -29,6 +29,7 @@
 -- crop_requests: PRIMARY KEY (request_id)
 -- listing_images: PRIMARY KEY (image_id)
 -- match_results: PRIMARY KEY (match_id)
+-- purchase_orders: PRIMARY KEY (order_id)
 
 
 -- =====================================================
@@ -151,6 +152,28 @@
 -- REFERENCES crop_requests(request_id)
 -- ON DELETE CASCADE
 
+-- purchase_orders
+-- purchase_orders_buyer_profile_id_fkey:
+-- FOREIGN KEY (buyer_profile_id)
+-- REFERENCES buyer_profiles(buyer_profile_id)
+-- ON DELETE RESTRICT
+--
+-- purchase_orders_listing_id_fkey:
+-- FOREIGN KEY (listing_id)
+-- REFERENCES crop_listings(listing_id)
+-- ON DELETE RESTRICT
+
+-- purchase_orders
+-- purchase_orders_buyer_profile_id_fkey:
+-- FOREIGN KEY (buyer_profile_id)
+-- REFERENCES buyer_profiles(buyer_profile_id)
+-- ON DELETE RESTRICT
+--
+-- purchase_orders_listing_id_fkey:
+-- FOREIGN KEY (listing_id)
+-- REFERENCES crop_listings(listing_id)
+-- ON DELETE RESTRICT
+
 
 -- =====================================================
 -- 3. UNIQUE CONSTRAINTS
@@ -199,18 +222,20 @@
 -- available_until must be NULL or on/after available_from.
 
 -- ck_listing_minord:
--- min_order_quantity must be NULL or greater than 0
--- and must not exceed quantity_available.
+-- Before the admin console migration, min_order_quantity must be NULL or greater than 0
+-- and must not exceed quantity_available. The migration removes the quantity comparison
+-- so a partial order may leave stock below the minimum order quantity.
 
 -- ck_listing_price:
 -- price_per_unit must be greater than or equal to 0.
 
 -- ck_listing_qty:
--- quantity_available must be greater than 0.
+-- Before the admin console migration, quantity_available must be greater than 0.
+-- After the migration it may be 0 for SOLD_OUT listings.
 
 -- ck_listing_status:
--- status must be DRAFT, ACTIVE, SOLD_OUT, EXPIRED,
--- or WITHDRAWN.
+-- status must be DRAFT, ACTIVE, SOLD_OUT, EXPIRED, or WITHDRAWN.
+-- The admin console migration also allows SUSPENDED.
 
 -- crop_requests
 -- ck_request_budget:
@@ -268,7 +293,9 @@
 
 -- roles
 -- ck_roles_code:
--- role_code must be SELLER or BUYER.
+-- After applying the admin checkout migration, role_code must be SELLER, BUYER, or ADMIN.
+-- The custom admin role labels migration also permits generated CUSTOM_<id> role codes.
+-- Before applying the migration, the deployed constraint still allows only SELLER or BUYER.
 
 -- seller_profiles
 -- ck_seller_type:

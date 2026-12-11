@@ -7,7 +7,7 @@ export type AppUser = {
   email: string
   fullName: string
   phone: string
-  roles: ('SELLER' | 'BUYER')[]
+  roles: ('SELLER' | 'BUYER' | 'ADMIN')[]
   accountStatus: 'ACTIVE' | 'SUSPENDED'
   sellerProfile?: {
     displayName?: string | null
@@ -48,7 +48,10 @@ function formatUser(row: any, email: string): AppUser {
   const buyer = one<any>(row.buyer_profiles)
   const roles = (row.user_roles ?? [])
     .map((r: any) => one<any>(r.roles)?.role_code)
-    .filter((code: unknown): code is 'SELLER' | 'BUYER' => code === 'SELLER' || code === 'BUYER')
+    .filter(
+      (code: unknown): code is 'SELLER' | 'BUYER' | 'ADMIN' =>
+        code === 'SELLER' || code === 'BUYER' || code === 'ADMIN',
+    )
 
   return {
     id: String(row.user_id),
@@ -60,9 +63,7 @@ function formatUser(row: any, email: string): AppUser {
     sellerProfile: seller
       ? { displayName: seller.display_name, sellerType: seller.seller_type }
       : null,
-    buyerProfile: buyer
-      ? { businessName: buyer.business_name, buyerType: buyer.buyer_type }
-      : null,
+    buyerProfile: buyer ? { businessName: buyer.business_name, buyerType: buyer.buyer_type } : null,
   }
 }
 
@@ -147,9 +148,9 @@ export function createAppAuth() {
     },
 
     async logout() {
-  const supabase = await createClient()
-  await supabase.auth.signOut({ scope: 'global' })
-},
+      const supabase = await createClient()
+      await supabase.auth.signOut({ scope: 'global' })
+    },
   }
 }
 
