@@ -1,12 +1,16 @@
-//Dashboard, marketplace, crop requests, recommendations
-
 'use client'
 import { useLanguage } from '@/lib/i18n/LanguageProvider'
 import { translateServerMessage } from '@/lib/i18n/translations'
 import type { Language as CropFitLanguage } from '@/lib/i18n/translations'
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { logoutAction } from '@/app/(frontend)/auth-actions'
+import {
+  createCodOrderAction,
+  getMyPurchasesAction,
+  getSellerOrdersAction,
+  setSellerOrderStatusAction,
+} from '@/app/(frontend)/checkout-actions'
 
 import {
   createListingAction,
@@ -52,7 +56,14 @@ import {
   type SellerContact,
 } from '@/app/(frontend)/data-actions'
 
-type Page = 'matches' | 'marketplace' | 'requests' | 'create' | 'profile'
+type Page =
+  | 'matches'
+  | 'marketplace'
+  | 'requests'
+  | 'create'
+  | 'profile'
+  | 'purchases'
+  | 'sales'
 type IconName =
   | 'leaf'
   | 'chevron'
@@ -184,11 +195,21 @@ function Icon({
   )
 }
 
+const pageNames: Record<Page, string> = {
+  matches: 'Buyer Matches',
+  marketplace: 'Crop Marketplace',
+  requests: 'Buyer Requests',
+  create: 'Post Crop / Request',
+  profile: 'My Profile',
+  purchases: 'My Purchases',
+  sales: 'Orders Received',
+}
+
 type CropFitUser = {
   fullName: string
   email: string
   phone?: string
-  roles: ('SELLER' | 'BUYER')[]
+  roles: ('SELLER' | 'BUYER' | 'ADMIN')[]
   sellerName?: string
   buyerName?: string
   sellerType?: string
@@ -216,15 +237,16 @@ function App({ user }: { user: CropFitUser }) {
   const navItems: { page: Page; label: string }[] =
     activeRole === 'SELLER'
       ? [
-          { page: 'profile', label: t('myCropListings') },
-          { page: 'requests', label: t('browseBuyerRequests') },
-          { page: 'create', label: t('postAvailableCrop') },
+            { page: 'profile', label: t('myCropListings') },
+            { page: 'sales', label: 'Orders Received' },
+            { page: 'requests', label: t('browseBuyerRequests') },
+            { page: 'create', label: t('postAvailableCrop') },
         ]
       : [
-          { page: 'profile', label: t('profileBuyerTitle') },
-          { page: 'matches', label: t('recommendedMatches') },
-          { page: 'marketplace', label: t('browseMarketplace') },
-          { page: 'create', label: t('submitCropRequest') },
+    { page: 'profile', label: t('myCropRequests') },
+    { page: 'matches', label: t('recommendedMatches') },
+    { page: 'marketplace', label: t('browseMarketplace') },
+    { page: 'create', label: t('submitCropRequest') },
         ]
 
         const switchRole = (role: 'SELLER' | 'BUYER') => {
@@ -407,6 +429,8 @@ function App({ user }: { user: CropFitUser }) {
         {page === 'matches' && <MatchDashboard onSubmitRequest={() => setPage('create')} />}
         {page === 'marketplace' && <Marketplace onSubmitRequest={() => setPage('create')} />}
         {page === 'requests' && <RequestsBoard />}
+        {page === 'purchases' && <PurchasesPage />}
+        {page === 'sales' && <SellerOrdersPage />}
         {page === 'create' && (
               <CreateForms
                 initialRole={activeRole}
@@ -528,7 +552,8 @@ function useRemote<T>(load: () => Promise<Loaded<T>>, deps: unknown[] = []) {
     }
   }, [tick, ...deps])
 
-  return { ...state, reload: () => setTick((t) => t + 1) }
+  const reload = useCallback(() => setTick((t) => t + 1), [])
+  return { ...state, reload }
 }
 
 function Notice({
@@ -1244,8 +1269,25 @@ function ListingDrawer({
     score?: number
   } | null>(null)
   const [matching, startMatch] = useTransition()
-
-    const [weather, setWeather] = useState<WeatherState>({ status: 'loading' })
+  const [orderQuantity, setOrderQuantity] = useState(() =>
+    String(
+      Math.min(
+        item.quantity,
+        item.minOrder && item.minOrder > 0 ? item.minOrder : Math.min(1, item.quantity),
+      ),
+    ),
+  )
+  const orderQuantityValue = orderQuantity.trim() === '' ? Number.NaN : Number(orderQuantity)
+  const minimumOrder = item.minOrder && item.minOrder > 0 ? item.minOrder : 0.01
+  const validOrderQuantity =
+    Number.isFinite(orderQuantityValue) &&
+    orderQuantityValue >= minimumOrder &&
+    orderQuantityValue <= item.quantity &&
+    Math.abs(orderQuantityValue * 100 - Math.round(orderQuantityValue * 100)) <= 1e-8
+  const [orderError, setOrderError] = useState('')
+  const [orderSuccess, setOrderSuccess] = useState('')
+  const [ordering, startOrdering] = useTransition()
+  const [weather, setWeather] = useState<WeatherState>({ status: 'loading' })
 
   useEffect(() => {
     let cancelled = false
@@ -1305,6 +1347,20 @@ function ListingDrawer({
           tone: 'error',
           message: 'listingDoesNotFit',
         })
+    })
+
+
+  const placeOrder = () =>
+    startOrdering(async () => {
+      setOrderError('')
+      const result = await createCodOrderAction(item.id, orderQuantityValue)
+      if (!result.ok) {
+        setOrderError(result.error)
+        return
+      }
+      setOrderSuccess(
+        `Order #${result.orderId} placed. ${peso(result.totalAmount)} is due to the seller on delivery.`,
+      )
     })
 
   return (
@@ -1395,6 +1451,61 @@ function ListingDrawer({
             </div>
           )}
 
+          <section className="mt-4 rounded-xl border border-[#D5E2CF] bg-[#F4F8F1] p-4">
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#527347]">
+              Checkout · Cash on delivery
+            </p>
+            <p className="mt-2 text-xs leading-5 text-[#6F665F]">
+              Place your order now and pay the seller when your crops are delivered.
+            </p>
+            <label className="mt-4 block text-[10px] font-bold text-[#62574F]">
+              Quantity ({item.unitCode})
+              <input
+                type="number"
+                min={minimumOrder}
+                max={item.quantity}
+                step="0.01"
+                value={orderQuantity}
+                onChange={(event) => {
+                  setOrderQuantity(event.target.value)
+                  setOrderError('')
+                }}
+                aria-describedby="order-quantity-hint"
+                className="mt-2 w-full rounded-lg border border-[#DCD3C9] bg-white px-3 py-2 text-sm"
+              />
+            </label>
+            <p id="order-quantity-hint" className="mt-1 text-[11px] text-[#81766D]">
+              Choose {amount(minimumOrder)} to {amount(item.quantity)} {item.unitCode} (up to 2 decimal places).
+            </p>
+            <div className="mt-3 flex items-center justify-between border-t border-[#DDE7D8] pt-3 text-sm">
+              <span className="text-[#6F665F]">Total due on delivery</span>
+              <b className="text-lg text-[#2D5A27]">
+                {Number.isFinite(orderQuantityValue) && orderQuantityValue > 0
+                  ? peso(orderQuantityValue * item.price)
+                  : '—'}
+              </b>
+            </div>
+            {orderError && (
+              <p role="alert" className="mt-3 text-xs text-red-700">{orderError}</p>
+            )}
+            {orderSuccess && (
+              <p role="status" className="mt-3 text-xs font-semibold text-[#2D5A27]">
+                {orderSuccess}
+              </p>
+            )}
+            <button
+              onClick={placeOrder}
+              disabled={
+                ordering ||
+                Boolean(orderSuccess) ||
+                item.quantity <= 0 ||
+                !validOrderQuantity
+              }
+              className="btn-primary mt-4 w-full"
+            >
+              {ordering ? 'Placing order…' : orderSuccess ? 'Order placed' : 'Place COD order'}
+            </button>
+          </section>
 
           
           <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
@@ -1506,6 +1617,299 @@ function InfoBox({ label, value }: { label: string; value: string }) {
   )
 }
 
+function PurchasesPage() {
+  const { loading, error, data, reload } = useRemote(() => getMyPurchasesAction())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') reload()
+    }, 10000)
+    return () => window.clearInterval(timer)
+  }, [reload])
+
+  return (
+    <div className="mx-auto max-w-[1200px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Buyer activity"
+        title="My purchases"
+        subtitle="Review your orders and cash-on-delivery payment status. Seller updates appear automatically."
+      />
+      {loading && !data && <LoadingBlock text="Loading your purchases…" />}
+      {error && (
+        <div>
+          <Notice>{error}</Notice>
+          <button onClick={reload} className="btn-secondary mt-3 px-4">Try again</button>
+        </div>
+      )}
+      {data && data.length === 0 && (
+        <EmptyBlock
+          title="No purchases yet"
+          text="Orders you place from the marketplace will appear here."
+        />
+      )}
+      {data && data.length > 0 && (
+        <section>
+          <div className="mb-3 flex justify-end">
+            <button disabled={loading} onClick={reload} className="btn-secondary px-4">
+              {loading ? 'Refreshing…' : 'Refresh status'}
+            </button>
+          </div>
+          <div className="overflow-x-auto rounded-2xl border border-[#DED6CC] bg-white">
+            <table>
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Crop</th>
+                  <th>Seller</th>
+                  <th>Quantity</th>
+                  <th>Total</th>
+                  <th>Payment</th>
+                  <th>Order tracking</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.map((order) => (
+                  <tr key={order.id}>
+                    <td>
+                      <b>#{order.id}</b>
+                      <span>{new Date(order.createdAt).toLocaleDateString('en-PH')}</span>
+                    </td>
+                    <td><b>{order.listingTitle}</b><span>{order.cropName}</span></td>
+                    <td>{order.sellerName}</td>
+                    <td>{amount(order.quantity)} {order.unitCode}</td>
+                    <td><b>{peso(order.totalAmount)}</b></td>
+                    <td>{order.paymentStatus} · COD</td>
+                    <td><BuyerOrderTracking status={order.orderStatus} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function BuyerOrderTracking({ status }: { status: string }) {
+  if (status === 'CANCELLED') {
+    return (
+      <div className="min-w-48">
+        <span className="status cancelled">Order cancelled</span>
+        <p className="mt-1 text-[10px] text-[#81766D]">Tracking ended</p>
+      </div>
+    )
+  }
+
+  const stages = ['Order placed', 'Seller confirmed', 'Delivered', 'Complete']
+  const currentStep =
+    status === 'CONFIRMED' ? 1
+      : status === 'DELIVERED' ? 2
+        : status === 'COMPLETED' ? 3
+          : 0
+  const currentMessage =
+    status === 'CONFIRMED' ? 'Seller confirmed this order'
+      : status === 'DELIVERED' ? 'Order delivered'
+        : status === 'COMPLETED' ? 'Order complete'
+          : 'Waiting for seller confirmation'
+
+  return (
+    <div className="min-w-64">
+      <p className="mb-2 text-[10px] font-bold text-[#2D5A27]" role="status">
+        {currentMessage}
+      </p>
+      <ol
+        aria-label={`Order progress: ${currentMessage}`}
+        className="flex items-start"
+      >
+        {stages.map((stage, index) => {
+          const complete = index < currentStep
+          const current = index === currentStep
+          const checked = complete || (current && status === 'COMPLETED')
+          return (
+            <li
+              key={stage}
+              aria-current={current ? 'step' : undefined}
+              className="flex flex-1 items-start last:flex-none"
+            >
+              <div className="flex w-14 flex-col items-center text-center">
+                <span
+                  className={`grid size-5 place-items-center rounded-full text-[9px] font-bold ${
+                    checked || current
+                      ? 'bg-[#2D5A27] text-white'
+                      : 'border border-[#D8D0C7] bg-white text-[#81766D]'
+                  }`}
+                >
+                  {checked ? '✓' : index + 1}
+                </span>
+                <span className={`mt-1 text-[9px] leading-3 ${checked || current ? 'font-bold text-[#4E382F]' : 'text-[#81766D]'}`}>
+                  {stage}
+                </span>
+              </div>
+              {index < stages.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  className={`mt-2 h-px flex-1 ${complete ? 'bg-[#2D5A27]' : 'bg-[#D8D0C7]'}`}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
+function SellerOrdersPage() {
+  const { loading, error, data, reload } = useRemote(() => getSellerOrdersAction())
+  const [pending, startTransition] = useTransition()
+  const [message, setMessage] = useState('')
+  const [messageTone, setMessageTone] = useState<'error' | 'ok'>('error')
+
+  const updateStatus = (orderId: number, status: string) =>
+    startTransition(async () => {
+      setMessage('')
+      const result = await setSellerOrderStatusAction(orderId, status)
+      if (!result.ok) {
+        setMessageTone('error')
+        setMessage(result.error ?? 'Could not update this order.')
+        return
+      }
+      const statusLabel =
+        status === 'CONFIRMED' ? 'confirmed'
+          : status === 'DELIVERED' ? 'delivered'
+            : status === 'COMPLETED' ? 'completed'
+              : 'cancelled'
+      setMessageTone('ok')
+      setMessage(`Order #${orderId} marked ${statusLabel}. The buyer’s tracking will update automatically.`)
+      reload()
+    })
+
+  return (
+    <div className="mx-auto max-w-[1440px] px-5 py-9 lg:px-8">
+      <PageHeader
+        eyebrow="Seller activity"
+        title="Orders received"
+        subtitle="View and fulfill COD orders placed for your listings."
+      />
+      {message && <Notice tone={messageTone}>{message}</Notice>}
+      {loading && !data && <LoadingBlock text="Loading your orders…" />}
+      {error && (
+        <div>
+          <Notice>{error}</Notice>
+          <button onClick={reload} className="btn-secondary mt-3 px-4">
+            Try again
+          </button>
+        </div>
+      )}
+      {data && data.length === 0 && (
+        <EmptyBlock
+          title="No orders yet"
+          text="Orders placed for your active crop listings will appear here."
+        />
+      )}
+      {data && data.length > 0 && (
+        <section className="overflow-x-auto rounded-2xl border border-[#DED6CC] bg-white">
+          <table>
+            <thead>
+              <tr>
+                <th>Order</th>
+                <th>Buyer</th>
+                <th>Registered area</th>
+                <th>Crop</th>
+                <th>Quantity</th>
+                <th>Total due</th>
+                <th>Payment</th>
+                <th>Status</th>
+                <th>Update</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((order) => {
+                const nextStatuses =
+                  order.orderStatus === 'PENDING'
+                    ? ['CONFIRMED', 'CANCELLED']
+                    : order.orderStatus === 'CONFIRMED'
+                      ? ['DELIVERED', 'CANCELLED']
+                      : order.orderStatus === 'DELIVERED'
+                        ? ['COMPLETED']
+                        : []
+
+                return (
+                  <tr key={order.id}>
+                    <td>
+                      <b>#{order.id}</b>
+                      <span>{new Date(order.createdAt).toLocaleDateString('en-PH')}</span>
+                    </td>
+                    <td>
+                      <b>{order.buyerName}</b>
+                      <span>
+                        {order.buyerPhone ? (
+                          <a href={`tel:${encodeURIComponent(order.buyerPhone)}`}>
+                            {order.buyerPhone}
+                          </a>
+                        ) : (
+                          'No phone provided'
+                        )}
+                      </span>
+                    </td>
+                    <td>{order.buyerLocation}</td>
+                    <td>
+                      <b>{order.listingTitle}</b>
+                      <span>{order.cropName}</span>
+                    </td>
+                    <td>
+                      {amount(order.quantity)} {order.unitCode}
+                    </td>
+                    <td>
+                      <b>{peso(order.totalAmount)}</b>
+                    </td>
+                    <td>{order.paymentStatus} · COD</td>
+                    <td>
+                      <span className={`status ${order.orderStatus.toLowerCase()}`}>
+                        {order.orderStatus}
+                      </span>
+                    </td>
+                    <td>
+                      <div className="flex min-w-36 flex-col items-start gap-1">
+                        {nextStatuses.map((status) => (
+                          <button
+                            key={status}
+                            disabled={pending}
+                            onClick={() => updateStatus(order.id, status)}
+                            aria-label={`${status === 'CONFIRMED'
+                              ? 'Confirm'
+                              : status === 'DELIVERED'
+                                ? 'Mark delivered'
+                                : status === 'COMPLETED'
+                                  ? 'Mark complete and record COD payment'
+                                  : 'Cancel'} order ${order.id}`}
+                            className="table-action"
+                          >
+                            {status === 'CONFIRMED'
+                              ? 'Confirm order'
+                              : status === 'DELIVERED'
+                                ? 'Mark delivered'
+                                : status === 'COMPLETED'
+                                  ? 'Mark complete / COD received'
+                                  : 'Cancel order'}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </section>
+      )}
+      <p className="mt-4 text-xs text-[#81776F]">
+        Completing an order records the COD payment as received. Cancelling an order restores its stock.
+      </p>
+    </div>
+  )
+}
 
 function RequestsBoard() {
   const { t } = useLanguage()

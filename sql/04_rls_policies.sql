@@ -64,6 +64,11 @@
 -- USING:
 -- status = 'ACTIVE'
 -- OR seller_profile_id = current_seller_id()
+--
+-- Policy: admins read all crop listings
+-- Command: SELECT
+-- Role: authenticated
+-- USING: has_app_role('ADMIN')
 
 
 -- =====================================================
@@ -217,6 +222,11 @@
 -- Command: SELECT
 -- Role: authenticated
 -- USING: user_id = current_user_id()
+--
+-- Policy: admins read all user roles (added by the admin console migration)
+-- Command: SELECT
+-- Role: authenticated
+-- USING: has_app_role('ADMIN')
 
 
 -- =====================================================
@@ -233,6 +243,38 @@
 -- Role: authenticated
 -- USING: auth_id = auth.uid()
 -- WITH CHECK: auth_id = auth.uid()
+--
+-- Policy: admins read all user accounts
+-- Command: SELECT
+-- Role: authenticated
+-- USING: has_app_role('ADMIN')
+
+
+-- =====================================================
+-- 15. PURCHASE ORDERS (added by the admin checkout migration)
+-- =====================================================
+--
+-- The following policies are created by
+-- supabase/migrations/202612110001_admin_cod_checkout.sql.
+-- They are not active until that migration has been applied.
+--
+-- Buyers read their own orders.
+-- Sellers read orders for their own listings.
+-- Admins read all orders and buyer profile details.
+-- Order creation and admin status changes use server-side database functions;
+-- direct INSERT and UPDATE access is not granted to authenticated users.
+-- Seller order and limited buyer contact details are returned through the
+-- seller_list_own_cod_orders() SECURITY DEFINER function in the follow-up migration.
+--
+-- The migration also adds an admin-only SELECT policy to users and buyer_profiles.
+-- supabase/migrations/202612110003_admin_console.sql adds admin-only SELECT
+-- policies for crop_listings and user_roles, and creates the admin overview,
+-- account-status, and listing-moderation database functions.
+-- supabase/migrations/202612110004_admin_role_management.sql adds the admin-only
+-- role assignment function. Role changes are performed through this function,
+-- not through direct INSERT or DELETE permissions on user_roles.
+-- supabase/migrations/202612110005_custom_admin_role_labels.sql permits custom
+-- role labels. They are identification labels only and grant no app permissions.
 
 
 -- =====================================================
