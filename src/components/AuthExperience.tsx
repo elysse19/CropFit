@@ -5,6 +5,8 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useActionState, useEffect, useState, useTransition } from 'react'
+import { useLanguage } from '@/lib/i18n/LanguageProvider'
+import { translateServerMessage } from '@/lib/i18n/translations'
 import {
   loginAction,
   signupAction,
@@ -38,6 +40,26 @@ function BrandMark({ dark = false }: { dark?: boolean }) {
   )
 }
 
+function LanguageSelect() {
+  const { language, setLanguage, t } = useLanguage()
+
+  return (
+    <label className="text-xs font-semibold text-[#6A5D54]">
+      <span className="sr-only">{t('selectLanguage')}</span>
+      <select
+        value={language}
+        onChange={(event) => setLanguage(event.target.value as typeof language)}
+        aria-label={t('selectLanguage')}
+        className="rounded-lg border border-[#DED6CD] bg-white px-3 py-2 outline-none"
+      >
+        <option value="en">English</option>
+        <option value="ceb">Cebuano</option>
+        <option value="tl">Tagalog</option>
+      </select>
+    </label>
+  )
+}
+
 function EyeIcon({ open }: { open: boolean }) {
   return (
     <svg
@@ -57,6 +79,7 @@ function EyeIcon({ open }: { open: boolean }) {
 }
 
 export function LoginView() {
+  const { t } = useLanguage()
   const [showPassword, setShowPassword] = useState(false)
   const [state, action, pending] = useActionState(loginAction, initialState)
   const router = useRouter()
@@ -73,7 +96,7 @@ export function LoginView() {
       <section className="relative hidden min-h-screen overflow-hidden bg-[#34552F] lg:flex lg:flex-col lg:justify-between">
         <img
           src="https://images.unsplash.com/photo-1625246333195-78d9c38ad449?auto=format&fit=crop&w=1600&q=88"
-          alt="Farmer walking through a green field at harvest time"
+          alt={t('farmerFieldImageAlt')}
           className="absolute inset-0 size-full object-cover"
         />
         <div className="absolute inset-0 bg-[linear-gradient(120deg,rgba(38,54,29,.86),rgba(45,90,39,.45)_55%,rgba(40,29,22,.25))]" />
@@ -83,26 +106,25 @@ export function LoginView() {
         <div className="relative z-10 max-w-2xl p-10 pb-16 xl:p-14 xl:pb-20">
           <span className="mb-6 block h-1 w-14 rounded-full bg-[#E9B84A]" />
           <h1 className="font-serif text-5xl leading-[1.08] text-white xl:text-6xl">
-            Connecting Caraga Harvests Directly to Local Buyers.
+            {t('connectingHarvests')}
           </h1>
           <p className="mt-6 max-w-lg text-base leading-7 text-white/75">
-            Fair prices, shorter supply chains, and stronger communities—from farm gate to local
-            table.
+            {t('fairPrices')}
           </p>
           <div className="mt-10 flex items-center gap-7 border-t border-white/20 pt-6 text-white/80">
             <div>
-              <b className="block text-2xl text-white">Post</b>
-              <span className="text-[10px] uppercase tracking-widest">Sellers list crops</span>
+              <b className="block text-2xl text-white">{t('post')}</b>
+              <span className="text-[10px] uppercase tracking-widest">{t('sellersListCrops')}</span>
             </div>
             <div className="h-9 w-px bg-white/20" />
             <div>
-              <b className="block text-2xl text-white">Match</b>
-              <span className="text-[10px] uppercase tracking-widest">Buyers see matches</span>
+              <b className="block text-2xl text-white">{t('match')}</b>
+              <span className="text-[10px] uppercase tracking-widest">{t('buyersSeeMatches')}</span>
             </div>
             <div className="h-9 w-px bg-white/20" />
             <div>
-              <b className="block text-2xl text-white">Connect</b>
-              <span className="text-[10px] uppercase tracking-widest">Contact sellers</span>
+              <b className="block text-2xl text-white">{t('connect')}</b>
+              <span className="text-[10px] uppercase tracking-widest">{t('contactSellers')}</span>
             </div>
           </div>
         </div>
@@ -114,42 +136,46 @@ export function LoginView() {
             <BrandMark dark />
           </div>
 
+          <div className="mb-5 flex justify-end">
+            <LanguageSelect />
+          </div>
+
           <p className="text-[11px] font-extrabold uppercase tracking-[.2em] text-[#6B8C61]">
-            Welcome back
+            {t('welcomeBack')}
           </p>
 
-          <h2 className="mt-2 font-serif text-4xl text-[#4D352B]">Sign in to CropFit</h2>
+          <h2 className="mt-2 font-serif text-4xl text-[#4D352B]">{t('signInToCropFit')}</h2>
 
           <p className="mt-2 text-sm leading-6 text-[#7C7269]">
-            Access your listings, requests, and best local matches.
+            {t('accessYourAccount')}
           </p>
 
           <form action={action} className="mt-8 space-y-4">
             <label className="auth-label">
-              <span>Email address</span>
+              <span>{t('emailAddress')}</span>
               <input
                 name="email"
                 type="email"
                 required
-                placeholder="you@example.com"
+                placeholder={t('emailPlaceholder')}
                 autoComplete="email"
               />
             </label>
 
             <label className="auth-label">
-              <span>Password</span>
+              <span>{t('password')}</span>
               <div className="relative">
                 <input
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
-                  placeholder="Enter your password"
+                  placeholder={t('enterPassword')}
                   autoComplete="current-password"
                   className="pr-12!"
                 />
                 <button
                   type="button"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-label={showPassword ? t('hidePassword') : t('showPassword')}
                   onClick={() => setShowPassword(!showPassword)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8B8178]"
                 >
@@ -161,20 +187,20 @@ export function LoginView() {
           
             {state.error && (
               <p className="rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
-                {state.error}
+                {translateServerMessage(state.error, t)}
               </p>
             )}
 
             <button disabled={pending} className="auth-primary w-full">
-              {pending ? 'Signing in…' : 'Sign In'}
+              {pending ? t('signingIn') : t('signIn')}
               <span>→</span>
             </button>
           </form>
 
           <p className="mt-7 text-center text-xs text-[#7C7269]">
-            New to CropFit?{' '}
+            {t('newToCropFit')}{' '}
             <Link href="/signup" className="font-extrabold text-[#2D5A27] hover:underline">
-              Create your account
+              {t('createYourAccount')}
             </Link>
           </p>
         </div>
@@ -186,6 +212,7 @@ export function LoginView() {
 type Role = 'SELLER' | 'BUYER'
 
 export function SignupView() {
+  const { t } = useLanguage()
   const [step, setStep] = useState(1)
   const [roles, setRoles] = useState<Role[]>([])
   const [sellerType, setSellerType] = useState('FARMER')
@@ -237,34 +264,37 @@ export function SignupView() {
       <header className="border-b border-[#E6DFD5] bg-white/80 px-5 py-4 backdrop-blur">
         <div className="mx-auto flex max-w-[1100px] items-center justify-between">
           <BrandMark dark />
-          <p className="text-xs text-[#7D736B]">
-            Already have an account?{' '}
-            <Link href="/" className="font-bold text-[#2D5A27]">
-              Sign in
-            </Link>
-          </p>
+          <div className="flex items-center gap-4">
+            <LanguageSelect />
+            <p className="text-xs text-[#7D736B]">
+              {t('alreadyHaveAccount')}{' '}
+              <Link href="/" className="font-bold text-[#2D5A27]">
+                {t('signIn')}
+              </Link>
+            </p>
+          </div>
         </div>
       </header>
 
       <div className="mx-auto grid max-w-[1100px] gap-10 px-5 py-10 lg:grid-cols-[280px_1fr] lg:py-14">
         <aside>
           <p className="text-[10px] font-extrabold uppercase tracking-[.2em] text-[#6D8D62]">
-            Join the network
+            {t('joinNetwork')}
           </p>
 
           <h1 className="mt-3 font-serif text-4xl leading-tight text-[#4D352B]">
-            Grow your local opportunities.
+            {t('growLocalOpportunities')}
           </h1>
 
           <p className="mt-4 text-sm leading-6 text-[#7C7269]">
-            Set up one account, then trade as a seller, buyer, or both.
+            {t('setupOneAccount')}
           </p>
 
           <div className="mt-8 space-y-4">
             {[
-              'Account & role',
-              ...(roles.includes('SELLER') ? ['Seller profile'] : []),
-              ...(roles.includes('BUYER') ? ['Buyer profile'] : []),
+              t('accountAndRole'),
+              ...(roles.includes('SELLER') ? [t('sellerProfile')] : []),
+              ...(roles.includes('BUYER') ? [t('buyerProfile')] : []),
             ].map((label, i) => (
               <div
                 key={label}
@@ -285,20 +315,20 @@ export function SignupView() {
           <div className="mb-7 flex items-start justify-between border-b border-[#EEE8E1] pb-5">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-widest text-[#7B946F]">
-                Step {step} of {totalSteps}
+                {t('stepOf')} {step} {t('of')} {totalSteps}
               </p>
 
               <h2 className="mt-1 font-serif text-3xl text-[#4D352B]">
                 {step === 1
-                  ? 'Create your account'
+                  ? t('createYourAccount')
                   : activeProfile === 'SELLER'
-                    ? 'Tell us about your farm'
-                    : 'Set up your buyer profile'}
+                    ? t('tellUsAboutFarm')
+                    : t('setupBuyerProfile')}
               </h2>
             </div>
 
             <span className="rounded-full bg-[#F3EFE9] px-3 py-1.5 text-[9px] font-bold text-[#7F746B]">
-              {Math.round((step / totalSteps) * 100)}% COMPLETE
+              {Math.round((step / totalSteps) * 100)}% {t('complete')}
             </span>
           </div>
 
@@ -312,7 +342,7 @@ export function SignupView() {
 
           {(state.error || state.fieldErrors) && (
             <p className="mt-5 rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
-              {state.error ?? Object.values(state.fieldErrors ?? {})[0]}
+              {translateServerMessage(state.error ?? Object.values(state.fieldErrors ?? {})[0] ?? '', t)}
             </p>
           )}
 
@@ -321,16 +351,16 @@ export function SignupView() {
               onClick={() => (step > 1 ? setStep(step - 1) : router.push('/'))}
               className="auth-secondary"
             >
-              {step > 1 ? '← Back' : 'Cancel'}
+              {step > 1 ? t('back') : t('cancelSetup')}
             </button>
 
             {step < totalSteps ? (
               <button onClick={next} className="auth-primary">
-                Continue →
+                {t('continue')}
               </button>
             ) : (
               <button disabled={pending} onClick={submit} className="auth-primary">
-                {pending ? 'Creating account…' : 'Complete setup →'}
+                {pending ? t('creatingAccount') : t('completeSetup')}
               </button>
             )}
           </div>
@@ -351,67 +381,68 @@ function AccountStep({
   roles: Role[]
   chooseRole: (r: 'SELLER' | 'BUYER' | 'BOTH') => void
 }) {
+  const { t } = useLanguage()
   return (
     <div className="grid gap-5 sm:grid-cols-2">
-      <AuthField label="Full name">
+      <AuthField label={t('fullName')}>
         <input
           value={form.fullName ?? ''}
           onChange={(e) => set('fullName', e.target.value)}
-          placeholder="Ramon Villanueva"
+          placeholder={t('nameExample')}
         />
       </AuthField>
 
-      <AuthField label="Email address">
+      <AuthField label={t('emailAddress')}>
         <input
           value={form.email ?? ''}
           onChange={(e) => set('email', e.target.value)}
           type="email"
-          placeholder="ramon@example.com"
+          placeholder={t('emailExample')}
         />
       </AuthField>
 
-      <AuthField label="Phone number">
+      <AuthField label={t('phoneNumber')}>
         <input
           value={form.phone ?? ''}
           onChange={(e) => set('phone', e.target.value)}
-          placeholder="0917-555-0123"
+          placeholder={t('phoneExample')}
         />
       </AuthField>
 
-      <AuthField label="Password">
+      <AuthField label={t('password')}>
         <input
           value={form.password ?? ''}
           onChange={(e) => set('password', e.target.value)}
           type="password"
-          placeholder="At least 8 characters"
+          placeholder={t('passwordHint')}
         />
       </AuthField>
 
       <div className="sm:col-span-2">
         <p className="auth-field-title">
-          How will you use CropFit? <span>*</span>
+          {t('howUseCropFit')} <span>*</span>
         </p>
 
         <div className="mt-2 grid gap-3 sm:grid-cols-3">
           <RoleCard
-            title="I am a Seller / Farmer"
-            sub="List crops and find buyers"
+            title={t('sellerFarmerRole')}
+            sub={t('listCropsFindBuyers')}
             selected={roles.length === 1 && roles[0] === 'SELLER'}
             onClick={() => chooseRole('SELLER')}
             icon="↗"
           />
 
           <RoleCard
-            title="I am a Buyer"
-            sub="Source crops and post requests"
+            title={t('buyerRole')}
+            sub={t('sourceCropsPostRequests')}
             selected={roles.length === 1 && roles[0] === 'BUYER'}
             onClick={() => chooseRole('BUYER')}
             icon="◎"
           />
 
           <RoleCard
-            title="Both (Dual Role)"
-            sub="Buy and sell in one account"
+            title={t('dualRole')}
+            sub={t('buySellOneAccount')}
             selected={roles.length === 2}
             onClick={() => chooseRole('BOTH')}
             icon="⇄"
@@ -433,31 +464,32 @@ function SellerStep({
   selected: string
   onType: (v: string) => void
 }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-6">
-      <AuthField label="Farm / Business display name">
+      <AuthField label={t('farmBusinessDisplayName')}>
         <input
           value={form.displayName ?? ''}
           onChange={(e) => set('displayName', e.target.value)}
-          placeholder="Ampayon Rice & Corn Farm"
+          placeholder={t('sellerBusinessExample')}
         />
       </AuthField>
 
       <Pills
-        label="Seller type"
+        label={t('sellerType')}
         values={['FARMER', 'COOPERATIVE', 'TRADER', 'OTHER']}
         selected={selected}
         onSelect={onType}
       />
 
-      <LocationFields prefix="seller" form={form} set={set} title="Pickup location" />
+      <LocationFields prefix="seller" form={form} set={set} title={t('pickupLocation')} />
 
-      <AuthField label="About your farm / products">
+      <AuthField label={t('aboutFarmProducts')}>
         <textarea
           rows={4}
           value={form.about ?? ''}
           onChange={(e) => set('about', e.target.value)}
-          placeholder="Share what you grow, your harvest practices, and what buyers can expect…"
+          placeholder={t('farmAboutPlaceholder')}
         />
       </AuthField>
     </div>
@@ -475,26 +507,27 @@ function BuyerStep({
   selected: string
   onType: (v: string) => void
 }) {
+  const { t } = useLanguage()
   return (
     <div className="space-y-6">
       <Pills
-        label="Buyer type"
+        label={t('buyerType')}
         values={['INDIVIDUAL', 'BUSINESS', 'OTHER']}
         selected={selected}
         onSelect={onType}
       />
 
       <AuthField
-        label={`Business / Organization name ${selected === 'INDIVIDUAL' ? '(optional)' : ''}`}
+        label={`${t('businessOrganizationName')} ${selected === 'INDIVIDUAL' ? t('optional') : ''}`}
       >
         <input
           value={form.businessName ?? ''}
           onChange={(e) => set('businessName', e.target.value)}
-          placeholder="Butuan Rice Mill Corp."
+          placeholder={t('buyerBusinessExample')}
         />
       </AuthField>
 
-      <LocationFields prefix="buyer" form={form} set={set} title="Default delivery location" />
+      <LocationFields prefix="buyer" form={form} set={set} title={t('defaultDeliveryLocation')} />
     </div>
   )
 }
@@ -550,6 +583,16 @@ function Pills({
   selected: string
   onSelect: (v: string) => void
 }) {
+  const { t } = useLanguage()
+  const optionKeys: Record<string, string> = {
+    FARMER: 'farmerType',
+    COOPERATIVE: 'cooperativeType',
+    TRADER: 'traderType',
+    INDIVIDUAL: 'individualType',
+    BUSINESS: 'businessType',
+    OTHER: 'otherType',
+  }
+
   return (
     <div>
       <p className="auth-field-title">{label}</p>
@@ -562,7 +605,7 @@ function Pills({
             onClick={() => onSelect(v)}
             className={`rounded-full border px-4 py-2 text-[10px] font-extrabold ${selected === v ? 'border-[#2D5A27] bg-[#EAF2E7] text-[#2D5A27]' : 'border-[#DDD5CC] text-[#756B63]'}`}
           >
-            {v}
+            {t(optionKeys[v] ?? v)}
           </button>
         ))}
       </div>
@@ -581,40 +624,44 @@ function LocationFields({
   set: (k: string, v: string) => void
   title: string
 }) {
+  const { t } = useLanguage()
   return (
     <div>
       <p className="auth-field-title">{title}</p>
 
       <div className="mt-2 grid gap-3 sm:grid-cols-2">
-        <select>
+        <select aria-label={t('region')}>
           <option>Caraga (Region XIII)</option>
         </select>
 
         <select
+          aria-label={t('province')}
           value={form[`${prefix}Province`] ?? ''}
           onChange={(e) => set(`${prefix}Province`, e.target.value)}
         >
-          <option value="">Select province</option>
+          <option value="">{t('selectProvince')}</option>
           <option>Agusan del Norte</option>
           <option>Agusan del Sur</option>
           <option>Surigao del Norte</option>
         </select>
 
         <select
+          aria-label={t('cityMunicipality')}
           value={form[`${prefix}City`] ?? ''}
           onChange={(e) => set(`${prefix}City`, e.target.value)}
         >
-          <option value="">Select city / municipality</option>
+          <option value="">{t('selectCityMunicipalityAuth')}</option>
           <option>Butuan City</option>
           <option>Cabadbaran City</option>
           <option>Bayugan City</option>
         </select>
 
         <select
+          aria-label={t('barangay')}
           value={form[`${prefix}Barangay`] ?? ''}
           onChange={(e) => set(`${prefix}Barangay`, e.target.value)}
         >
-          <option value="">Select barangay</option>
+          <option value="">{t('selectBarangayAuth')}</option>
           <option>Ampayon</option>
           <option>Libertad</option>
           <option>Bading</option>

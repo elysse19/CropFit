@@ -1,7 +1,9 @@
 //Dashboard, marketplace, crop requests, recommendations
 
 'use client'
-
+import { useLanguage } from '@/lib/i18n/LanguageProvider'
+import { translateServerMessage } from '@/lib/i18n/translations'
+import type { Language as CropFitLanguage } from '@/lib/i18n/translations'
 import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { logoutAction } from '@/app/(frontend)/auth-actions'
@@ -10,11 +12,19 @@ import {
   createListingAction,
   getCatalogAction,
   getDraftListingAction,
+  saveListingImagesAction,
   updateDraftListingAction,
   type CatalogData,
   type DraftListingData,
   type ListingState,
 } from '@/app/(frontend)/listing-actions'
+import { createClient as createBrowserSupabaseClient } from '@/lib/supabase/client'
+import {
+  LISTING_IMAGES_BUCKET,
+  LISTING_IMAGE_TYPES,
+  MAX_LISTING_IMAGES,
+  MAX_LISTING_IMAGE_BYTES,
+} from '@/lib/listing-images'
 
 
 import {
@@ -174,14 +184,6 @@ function Icon({
   )
 }
 
-const pageNames: Record<Page, string> = {
-  matches: 'Buyer Matches',
-  marketplace: 'Crop Marketplace',
-  requests: 'Buyer Requests',
-  create: 'Post Crop / Request',
-  profile: 'My Profile',
-}
-
 type CropFitUser = {
   fullName: string
   email: string
@@ -193,9 +195,12 @@ type CropFitUser = {
   buyerType?: string
 }
 
+
 function App({ user }: { user: CropFitUser }) {
+  const { language, setLanguage, t } = useLanguage()
   const hasSeller = user.roles.includes('SELLER')
   const hasBuyer = user.roles.includes('BUYER')
+
   const [activeRole, setActiveRole] = useState<'SELLER' | 'BUYER'>(hasSeller ? 'SELLER' : 'BUYER')
   const [page, setPage] = useState<Page>(activeRole === 'SELLER' ? 'profile' : 'matches')
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -211,15 +216,15 @@ function App({ user }: { user: CropFitUser }) {
   const navItems: { page: Page; label: string }[] =
     activeRole === 'SELLER'
       ? [
-          { page: 'profile', label: 'My Crop Listings' },
-          { page: 'requests', label: 'Browse Buyer Requests' },
-          { page: 'create', label: '+ Post Available Crop' },
+          { page: 'profile', label: t('myCropListings') },
+          { page: 'requests', label: t('browseBuyerRequests') },
+          { page: 'create', label: t('postAvailableCrop') },
         ]
       : [
-          { page: 'profile', label: 'My Crop Requests' },
-          { page: 'matches', label: 'Recommended Matches' },
-          { page: 'marketplace', label: 'Browse Marketplace' },
-          { page: 'create', label: '+ Submit Crop Request' },
+          { page: 'profile', label: t('profileBuyerTitle') },
+          { page: 'matches', label: t('recommendedMatches') },
+          { page: 'marketplace', label: t('browseMarketplace') },
+          { page: 'create', label: t('submitCropRequest') },
         ]
 
         const switchRole = (role: 'SELLER' | 'BUYER') => {
@@ -262,6 +267,18 @@ function App({ user }: { user: CropFitUser }) {
             ))}
           </nav>
           <div className="ml-auto hidden items-center gap-3 md:flex">
+
+           <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as CropFitLanguage)}
+              className="rounded-lg border border-white/20 bg-[#76594d] px-3 py-2 text-xs font-semibold text-white outline-none"
+              aria-label={t('selectLanguage')}
+            >
+              <option value="en">English</option>
+              <option value="ceb">Cebuano</option>
+              <option value="tl">Tagalog</option>
+            </select>
+
             {hasSeller && hasBuyer ? (
               <div className="flex items-center rounded-full border border-white/15 bg-white/10 p-1">
                 {(['SELLER', 'BUYER'] as const).map((role) => (
@@ -270,7 +287,7 @@ function App({ user }: { user: CropFitUser }) {
                     onClick={() => switchRole(role)}
                     className={`rounded-full px-3 py-1.5 text-[10px] font-bold transition ${activeRole === role ? 'bg-[#F0B94A] text-[#4A3329]' : 'text-white/65'}`}
                   >
-                    Viewing as: {role === 'SELLER' ? 'Seller' : 'Buyer'}
+                    {t('viewingAs')} {role === 'SELLER' ? t('seller') : t('buyer')}
                   </button>
                 ))}
               </div>
@@ -281,7 +298,7 @@ function App({ user }: { user: CropFitUser }) {
                 </span>
                 <span className="max-w-45">
                   <span className="block text-[10px] font-bold uppercase tracking-widest text-[#F0D08B]">
-                    {activeRole === 'SELLER' ? 'Seller account' : 'Buyer account'}
+                    {activeRole === 'SELLER' ? t('sellerAccount') : t('buyerAccount')}
                   </span>
                   <span className="block truncate text-xs font-medium">
                     {activeRole === 'SELLER' ? user.sellerName : user.buyerName}
@@ -312,7 +329,7 @@ function App({ user }: { user: CropFitUser }) {
               }
               className="text-[10px] font-bold text-white/65 hover:text-white"
             >
-              Log out
+              {pending ? t('loggingOut') : t('logout')}
             </button>
           </div>
           <button
@@ -337,6 +354,18 @@ function App({ user }: { user: CropFitUser }) {
               </button>
             ))}
             <div className="mt-2 border-t border-white/10 pt-2 md:hidden">
+              <label className="mb-2 block px-4 text-[11px] text-white/55">
+                {t('selectLanguage')}
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value as CropFitLanguage)}
+                  className="mt-1 w-full rounded-lg border border-white/20 bg-[#76594d] px-3 py-2 text-xs font-semibold text-white outline-none"
+                >
+                  <option value="en">English</option>
+                  <option value="ceb">Cebuano</option>
+                  <option value="tl">Tagalog</option>
+                </select>
+              </label>
               {hasSeller && hasBuyer && (
                 <div className="mb-2 flex gap-2 px-1">
                   {(['SELLER', 'BUYER'] as const).map((role) => (
@@ -348,12 +377,14 @@ function App({ user }: { user: CropFitUser }) {
                       }}
                       className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold ${activeRole === role ? 'bg-[#F0B94A] text-[#4A3329]' : 'bg-white/10 text-white/75'}`}
                     >
-                      {role === 'SELLER' ? 'Seller' : 'Buyer'}
+                      {role === 'SELLER' ? t('seller') : t('buyer')}
                     </button>
                   ))}
                 </div>
               )}
-              <p className="px-4 pb-1 text-[11px] text-white/55">Signed in as {user.fullName}</p>
+              <p className="px-4 pb-1 text-[11px] text-white/55">
+                {t('signedInAs')} {user.fullName}
+              </p>
               <button
                 disabled={pending}
                 onClick={() =>
@@ -365,7 +396,7 @@ function App({ user }: { user: CropFitUser }) {
                 }
                 className="block w-full rounded-lg px-4 py-3 text-left text-sm font-semibold text-white/75"
               >
-                {pending ? 'Logging out…' : 'Log out'}
+                {pending ? t('loggingOut') : t('logout')}
               </button>
             </div>
           </div>
@@ -393,7 +424,7 @@ function App({ user }: { user: CropFitUser }) {
 )}
       </main>
       <footer className="mt-16 border-t border-[#E6DFD5] py-7 text-center text-xs text-[#83796F]">
-        CropFit Agri-Market Network · Connecting Caraga growers and buyers
+        {t('appFooter')}
       </footer>
     </div>
   )
@@ -429,17 +460,20 @@ function PageHeader({
 const peso = (n: number) =>
   '₱' + n.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 const amount = (n: number) => n.toLocaleString('en-PH', { maximumFractionDigits: 3 })
-const longDate = (d: string | null) =>
+const localeForLanguage = (language: CropFitLanguage) =>
+  language === 'ceb' ? 'ceb-PH' : language === 'tl' ? 'fil-PH' : 'en-PH'
+
+const longDate = (d: string | null, locale = 'en-PH') =>
   d
-    ? new Date(`${d}T00:00:00`).toLocaleDateString('en-PH', {
+    ? new Date(`${d}T00:00:00`).toLocaleDateString(locale, {
         year: 'numeric',
         month: 'long',
         day: 'numeric',
       })
     : '—'
-const shortDate = (d: string | null) =>
+const shortDate = (d: string | null, locale = 'en-PH') =>
   d
-    ? new Date(`${d}T00:00:00`).toLocaleDateString('en-PH', {
+    ? new Date(`${d}T00:00:00`).toLocaleDateString(locale, {
         year: 'numeric',
         month: 'short',
         day: 'numeric',
@@ -447,6 +481,22 @@ const shortDate = (d: string | null) =>
     : '—'
 const daysAgo = (stamp: string) =>
   Math.max(0, Math.floor((Date.now() - new Date(stamp).getTime()) / 86400000))
+
+function localizedStatus(status: string, t: (key: string) => string) {
+  const keys: Record<string, string> = {
+    ACTIVE: 'active',
+    OPEN: 'openStatus',
+    NEW: 'newStatus',
+    VIEWED: 'viewedStatus',
+    DISMISSED: 'dismissedStatus',
+    DRAFT: 'draftStatus',
+    WITHDRAWN: 'withdrawnStatus',
+    EXPIRED: 'expiredStatus',
+    CLOSED: 'closedStatus',
+  }
+  const key = keys[status]
+  return key ? t(key) : status
+}
 
 // Loads data from a server action and keeps loading / error / data state.
 function useRemote<T>(load: () => Promise<Loaded<T>>, deps: unknown[] = []) {
@@ -501,8 +551,9 @@ function Notice({
   )
 }
 
-function LoadingBlock({ text = 'Loading…' }: { text?: string }) {
-  return <div className="p-10 text-center text-sm text-[#81776F]">{text}</div>
+function LoadingBlock({ text }: { text?: string }) {
+  const { t } = useLanguage()
+  return <div className="p-10 text-center text-sm text-[#81776F]">{text ?? t('loading')}</div>
 }
 
 function EmptyBlock({
@@ -527,7 +578,7 @@ function EmptyBlock({
   )
 }
 
-// Neutral picture used until photo upload exists (no fake photos).
+// Neutral fallback artwork for listings without an uploaded image.
 function CropArt({ className = '' }: { className?: string }) {
   return (
     <div
@@ -538,7 +589,34 @@ function CropArt({ className = '' }: { className?: string }) {
   )
 }
 
+function ListingPhoto({
+  src,
+  alt,
+  className = '',
+}: {
+  src?: string
+  alt: string
+  className?: string
+}) {
+  const [failedUrl, setFailedUrl] = useState('')
+
+  if (!src || failedUrl === src) {
+    return <CropArt className={className} />
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailedUrl(src)}
+      className={`h-full w-full object-cover ${className}`}
+    />
+  )
+}
+
 function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
+  const { t } = useLanguage()
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [status, setStatus] = useState('All')
   const [note, setNote] = useState('')
@@ -566,24 +644,24 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
   return (
     <div className="mx-auto max-w-[1280px] px-5 py-9 lg:px-8">
       <PageHeader
-        eyebrow="Smart recommendations"
-        title="Your best buyer matches"
-        subtitle="Ranked by quantity, price and location, using the weighted scoring saved in the database."
+        eyebrow={t('smartRecommendations')}
+        title={t('yourBestBuyerMatches')}
+        subtitle={t('matchRankingDescription')}
       >
         <div className="rounded-xl border border-[#DCD4C9] bg-white px-4 py-3 text-xs text-[#746A62]">
-          <b className="text-[#2D5A27]">{matches.length}</b> compatible listings found
+          <b className="text-[#2D5A27]">{matches.length}</b> {t('compatibleListingsFound')}
         </div>
       </PageHeader>
 
-      {loading && !data && <LoadingBlock text="Finding your matches…" />}
-      {error && <Notice>{error}</Notice>}
-      {note && <Notice>{note}</Notice>}
+      {loading && !data && <LoadingBlock text={t('findingMatches')} />}
+      {error && <Notice>{translateServerMessage(error, t)}</Notice>}
+      {note && <Notice>{translateServerMessage(note, t)}</Notice>}
 
       {data && data.requests.length === 0 && (
         <EmptyBlock
-          title="You have no open requests yet"
-          text="Submit a crop request and CropFit will score every active listing against it."
-          action={{ label: '+ Submit a crop request', onClick: onSubmitRequest }}
+          title={t('noOpenRequestsTitle')}
+          text={t('noOpenRequestsDescription')}
+          action={{ label: t('submitCropRequestButton'), onClick: onSubmitRequest }}
         />
       )}
 
@@ -596,7 +674,7 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
-                  Active buyer request
+                  {t('activeBuyerRequest')}
                 </p>
                 <select
                   value={data.selectedId ?? ''}
@@ -611,7 +689,7 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                 </select>
               </div>
               <span className="w-fit rounded-full bg-[#E2F0DD] px-3 py-1 text-[10px] font-extrabold tracking-wider text-[#2D6B29]">
-                OPEN
+                {t('openStatus')}
               </span>
             </div>
             <div className="flex gap-1 border-t border-[#EEE8E0] px-5">
@@ -621,7 +699,15 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                   key={s}
                   className={`border-b-2 px-4 py-3 text-xs font-bold ${status === s ? 'border-[#2D5A27] text-[#2D5A27]' : 'border-transparent text-[#91877E]'}`}
                 >
-                  {s}
+                  {t(
+                    s === 'All'
+                      ? 'all'
+                      : s === 'NEW'
+                        ? 'newStatus'
+                        : s === 'VIEWED'
+                          ? 'viewedStatus'
+                          : 'dismissedStatus',
+                  )}
                   {s !== 'All' && countOf(s) > 0 && (
                     <span className="ml-1.5 rounded-full bg-[#E7B84C] px-1.5 py-0.5 text-[9px] text-[#4D382E]">
                       {countOf(s)}
@@ -634,8 +720,8 @@ function MatchDashboard({ onSubmitRequest }: { onSubmitRequest: () => void }) {
 
           {shown.length === 0 ? (
             <EmptyBlock
-              title="No listings fit this view"
-              text="No active listing currently meets this request's crop, quantity, price, dates and distance. New listings are scored automatically each time you open this page."
+              title={t('noListingsFitView')}
+              text={t('noListingsFitDescription')}
             />
           ) : (
             <div className="grid gap-6 lg:grid-cols-2">
@@ -668,6 +754,7 @@ function MatchCard({
   busy: boolean
   onMark: (status: string) => void
 }) {
+  const { language, t } = useLanguage()
   const l = item.listing
   const [contact, setContact] = useState<SellerContact | null>(null)
   const [contactError, setContactError] = useState('')
@@ -690,12 +777,12 @@ function MatchCard({
 
   const matchLevel =
     score >= 90
-      ? { label: 'Excellent Match', style: 'bg-[#2D5A27]' }
+      ? { label: t('excellentMatch'), style: 'bg-[#2D5A27]' }
       : score >= 80
-        ? { label: 'Good Match', style: 'bg-[#527A45]' }
+        ? { label: t('goodMatch'), style: 'bg-[#527A45]' }
         : score >= 60
-          ? { label: 'Fair Match', style: 'bg-[#A07836]' }
-          : { label: 'Low Match', style: 'bg-[#745245]' }
+          ? { label: t('fairMatch'), style: 'bg-[#A07836]' }
+          : { label: t('lowMatch'), style: 'bg-[#745245]' }
 
   return (
     <article
@@ -716,7 +803,7 @@ function MatchCard({
         </div>
 
         <p className="absolute bottom-3 left-5 text-[11px] font-bold uppercase tracking-widest text-[#5C6B55]">
-          Recommended listing #{rank} · {item.status}
+          {t('recommendedListing')} #{rank} · {t(item.status.toLowerCase() + 'Status')}
         </p>
       </div>
 
@@ -735,8 +822,8 @@ function MatchCard({
           {l.place} <span className="text-[#ACA299]">·</span>{' '}
           <b className="text-[#2D5A27]">
             {item.distanceKm !== null
-              ? `${item.distanceKm.toFixed(1)} km away`
-              : 'Distance not available'}
+              ? `${item.distanceKm.toFixed(1)} ${t('kmAway')}`
+              : t('distanceNotAvailable')}
           </b>
         </div>
 
@@ -744,12 +831,12 @@ function MatchCard({
           <div>
             <p className="flex items-center gap-2 text-[11px] font-bold text-[#534A44]">
               <Icon name="box" size={15} />
-              {amount(l.quantity)} {l.unitCode} available
+              {amount(l.quantity)} {l.unitCode} {t('quantityAvailableShort')}
             </p>
             <p className="mt-1 pl-6 text-[10px] text-[#938980]">
               {l.minOrder !== null
-                ? `Min order: ${amount(l.minOrder)} ${l.unitCode}`
-                : 'No minimum order'}
+                ? `${t('minimumOrderShort')} ${amount(l.minOrder)} ${l.unitCode}`
+                : t('noMinimumOrder')}
             </p>
           </div>
 
@@ -760,27 +847,29 @@ function MatchCard({
                 / {l.unitCode}
               </span>
             </p>
-            <p className="mt-1 text-[10px] text-[#938980]">Seller&apos;s asking price</p>
+            <p className="mt-1 text-[10px] text-[#938980]">{t('sellerAskingPrice')}</p>
           </div>
         </div>
 
         <p className="mt-4 flex items-center gap-2 text-xs text-[#776E67]">
           <Icon name="calendar" size={15} className="text-[#8A674F]" />
-          Available {shortDate(l.availableFrom)}
-          {l.availableUntil ? ` – ${shortDate(l.availableUntil)}` : ' onwards'}
+          {t('available')} {shortDate(l.availableFrom, localeForLanguage(language))}
+          {l.availableUntil
+            ? ` – ${shortDate(l.availableUntil, localeForLanguage(language))}`
+            : ` ${t('onwards')}`}
         </p>
 
         <div className="my-5 border-t border-[#EEE9E3] pt-4">
           <div className="mb-3 flex flex-wrap justify-between gap-2">
             <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#81766D]">
-              Score breakdown
+              {t('scoreBreakdown')}
             </p>
             <p className="text-[10px] text-[#A0968E]">
-              Quantity 35% · Price 35% · Location 30%
+              {t('quantity')} 35% · {t('price')} 35% · {t('location')} 30%
             </p>
           </div>
 
-          {['Quantity', 'Price', 'Location'].map((x, i) => (
+          {[t('quantity'), t('price'), t('location')].map((x, i) => (
             <div
               key={x}
               className="mb-2 grid grid-cols-[58px_1fr_36px] items-center gap-2 text-[10px]"
@@ -800,18 +889,18 @@ function MatchCard({
         {contact && (
           <div className="mb-4 rounded-xl border border-[#DED6CD] bg-[#FAF8F5] p-3 text-xs text-[#4C423B]">
             <p className="text-[9px] font-bold uppercase tracking-wider text-[#8F857C]">
-              Seller contact
+              {t('sellerContact')}
             </p>
             <p className="mt-1 font-bold">{contact.displayName}</p>
             <p>
-              {contact.fullName} · {contact.phone || 'No phone number'}
+              {contact.fullName} · {contact.phone || t('noPhoneNumber')}
             </p>
           </div>
         )}
 
         {contactError && (
           <div className="mb-4">
-            <Notice>{contactError}</Notice>
+            <Notice>{translateServerMessage(contactError, t)}</Notice>
           </div>
         )}
 
@@ -822,7 +911,7 @@ function MatchCard({
             className="btn-secondary flex-1"
           >
             <Icon name="eye" size={15} />
-            {item.status === 'VIEWED' ? 'Viewed' : 'Mark viewed'}
+            {item.status === 'VIEWED' ? t('viewed') : t('markViewed')}
           </button>
 
           <button
@@ -831,14 +920,14 @@ function MatchCard({
             className="btn-primary flex-[1.2]"
           >
             <Icon name="message" size={15} />
-            {loadingContact ? 'Loading…' : contact ? 'Contact shown' : 'Connect'}
+            {loadingContact ? t('loading') : contact ? t('contactShown') : t('connect')}
           </button>
 
           <button
             disabled={busy || item.status === 'DISMISSED'}
             onClick={() => onMark('DISMISSED')}
             className="grid size-10 place-items-center rounded-lg border border-[#DED5CB] text-[#897E75] hover:bg-[#F5F1EC]"
-            title="Dismiss"
+            title={t('dismiss')}
           >
             <Icon name="x" size={16} />
           </button>
@@ -849,6 +938,7 @@ function MatchCard({
 }
 
 function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
+  const { t } = useLanguage()
   const { loading, error, data, reload } = useRemote(() => getMarketplaceAction())
   const [selected, setSelected] = useState<MarketListing | null>(null)
   const [query, setQuery] = useState('')
@@ -891,9 +981,9 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
   return (
     <div className="mx-auto max-w-[1440px] px-5 py-9 lg:px-8">
       <PageHeader
-        eyebrow="Caraga harvest exchange"
-        title="Explore the marketplace"
-        subtitle="Active crop listings posted by sellers in the region."
+        eyebrow={t('caragaHarvestExchange')}
+        title={t('exploreMarketplace')}
+        subtitle={t('activeCropListings')}
       >
         <div className="flex gap-2">
           <div className="flex w-64 items-center gap-2 rounded-xl border border-[#DDD5CB] bg-white px-3">
@@ -902,7 +992,7 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               className="w-full bg-transparent py-3 text-sm outline-none"
-              placeholder="Search crops..."
+              placeholder={t('searchCrops')}
             />
           </div>
           <button
@@ -917,7 +1007,7 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
         {filters && (
           <aside className="absolute z-20 w-[260px] rounded-2xl border border-[#E3DBD1] bg-white p-5 shadow-xl lg:static lg:block lg:shrink-0 lg:shadow-none">
             <div className="mb-5 flex items-center justify-between">
-              <h2 className="font-serif text-lg font-bold text-[#4B362D]">Refine listings</h2>
+              <h2 className="font-serif text-lg font-bold text-[#4B362D]">{t('refineListings')}</h2>
               <button onClick={() => setFilters(false)} className="lg:hidden">
                 <Icon name="x" />
               </button>
@@ -925,11 +1015,11 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                 onClick={reset}
                 className="hidden text-[10px] font-bold text-[#6C8B62] lg:block"
               >
-                RESET
+                {t('reset')}
               </button>
             </div>
-            <FilterGroup title="Crop category">
-              {categories.length === 0 && <p className="text-xs text-[#938980]">No categories yet</p>}
+            <FilterGroup title={t('cropCategory')}>
+              {categories.length === 0 && <p className="text-xs text-[#938980]">{t('noCategoriesYet')}</p>}
               {categories.map((x) => (
                 <label key={x} className="check-row">
                   <input
@@ -942,13 +1032,13 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                 </label>
               ))}
             </FilterGroup>
-            <FilterGroup title="Location">
+            <FilterGroup title={t('location')}>
               <select
                 className="field-sm"
                 value={province}
                 onChange={(e) => setProvince(e.target.value)}
               >
-                <option value="">All provinces</option>
+                <option value="">{t('allProvinces')}</option>
                 {provinces.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -956,7 +1046,7 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                 ))}
               </select>
             </FilterGroup>
-            <FilterGroup title="Unit type">
+            <FilterGroup title={t('unitType')}>
               <div className="flex flex-wrap gap-1.5">
                 {unitCodes.map((x) => (
                   <button
@@ -969,7 +1059,7 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                 ))}
               </div>
             </FilterGroup>
-            <FilterGroup title="Maximum price per unit">
+            <FilterGroup title={t('maximumPricePerUnit')}>
               <div className="flex items-center rounded-lg border border-[#DED6CD] px-3">
                 <span className="text-sm font-bold text-[#5C4033]">₱</span>
                 <input
@@ -978,7 +1068,7 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
                   value={maxPrice}
                   onChange={(e) => setMaxPrice(e.target.value)}
                   className="w-full px-2 py-2 text-sm outline-none"
-                  placeholder="Any price"
+                  placeholder={t('anyPrice')}
                 />
               </div>
             </FilterGroup>
@@ -987,22 +1077,22 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
         <section className="min-w-0 flex-1">
           <div className="mb-4 flex items-center justify-between">
             <p className="text-xs text-[#81776F]">
-              <b className="text-[#413832]">{shown.length} listings</b> available
+              <b className="text-[#413832]">{shown.length} {t('listings')}</b> {t('availableLabel')}
             </p>
             <select
               value={sort}
               onChange={(e) => setSort(e.target.value as 'new' | 'low' | 'high')}
               className="rounded-lg border border-[#DDD5CB] bg-white px-3 py-2 text-xs font-semibold"
             >
-              <option value="new">Newest first</option>
-              <option value="low">Price: Low to high</option>
-              <option value="high">Price: High to low</option>
+              <option value="new">{t('newestFirst')}</option>
+              <option value="low">{t('priceLowToHigh')}</option>
+              <option value="high">{t('priceHighToLow')}</option>
             </select>
           </div>
-          {loading && !data && <LoadingBlock text="Loading listings…" />}
+          {loading && !data && <LoadingBlock text={t('loadingListings')} />}
           {error && (
             <div className="mb-4">
-              <Notice>{error}</Notice>
+              <Notice>{translateServerMessage(error, t)}</Notice>
               <button onClick={reload} className="btn-secondary mt-3 px-4">
                 Try again
               </button>
@@ -1010,11 +1100,11 @@ function Marketplace({ onSubmitRequest }: { onSubmitRequest: () => void }) {
           )}
           {data && shown.length === 0 && (
             <EmptyBlock
-              title="No listings found"
+              title={t('noListingsFound')}
               text={
                 all.length === 0
-                  ? 'No seller has published an active listing yet.'
-                  : 'Nothing matches your filters. Try resetting them.'
+                  ? t('noActiveListings')
+                  : t('noListingsMatchFilters')
               }
             />
           )}
@@ -1054,13 +1144,18 @@ function ListingCard({
   item: MarketListing
   onClick: () => void
 }) {
+  const { language, t } = useLanguage()
   return (
     <button
       onClick={onClick}
       className="group overflow-hidden rounded-2xl border border-[#E3DBD1] bg-white text-left transition hover:-translate-y-1 hover:shadow-[0_14px_35px_rgba(77,54,42,.12)]"
     >
       <div className="relative h-45 overflow-hidden">
-        <CropArt className="h-full w-full" />
+        <ListingPhoto
+          src={item.imageUrls[0]}
+          alt={item.crop || item.title}
+          className="h-full w-full"
+        />
 
         <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2.5 py-1 text-[9px] font-extrabold tracking-wide text-[#5C4033] backdrop-blur">
           {item.category}
@@ -1097,15 +1192,15 @@ function ListingCard({
         <div className="mt-3 border-t border-[#EEE8E1] pt-3">
           <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#78906F]">
             <Icon name="calendar" size={13} />
-            Availability
+            {t('availability')}
           </p>
 
           <p className="mt-1 text-xs font-semibold text-[#5C4033]">
-            {longDate(item.availableFrom)}
+            {longDate(item.availableFrom, localeForLanguage(language))}
             {' – '}
             {item.availableUntil
-              ? longDate(item.availableUntil)
-              : 'No end date'}
+              ? longDate(item.availableUntil, localeForLanguage(language))
+              : t('noEndDate')}
           </p>
         </div>
       </div>
@@ -1136,13 +1231,18 @@ function ListingDrawer({
   onClose: () => void
   onSubmitRequest: () => void
 }) {
+  const { language, t } = useLanguage()
   const [contact, setContact] = useState<SellerContact | null>(null)
   const [contactError, setContactError] = useState('')
   const [loadingContact, startContact] = useTransition()
   const [matchOpen, setMatchOpen] = useState(false)
   const [requests, setRequests] = useState<OpenRequest[] | null>(null)
   const [requestId, setRequestId] = useState('')
-  const [outcome, setOutcome] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [outcome, setOutcome] = useState<{
+    tone: 'ok' | 'error'
+    message: string
+    score?: number
+  } | null>(null)
   const [matching, startMatch] = useTransition()
 
     const [weather, setWeather] = useState<WeatherState>({ status: 'loading' })
@@ -1177,7 +1277,7 @@ function ListingDrawer({
       if (res.ok) {
         setContact(res.data)
         setContactError('')
-      } else setContactError(res.error)
+      } else       setContactError(res.error)
     })
 
   const openMatch = async () => {
@@ -1187,22 +1287,23 @@ function ListingDrawer({
     if (res.ok) {
       setRequests(res.data)
       setRequestId(res.data[0] ? String(res.data[0].id) : '')
-    } else setOutcome({ tone: 'error', text: res.error })
+    } else setOutcome({ tone: 'error', message: res.error })
   }
 
   const runMatch = () =>
     startMatch(async () => {
       const res = await requestMatchAction(item.id, Number(requestId))
-      if (!res.ok) setOutcome({ tone: 'error', text: res.error ?? 'Could not run the matching.' })
+      if (!res.ok) setOutcome({ tone: 'error', message: res.error ?? 'Could not run the matching.' })
       else if (res.matched)
         setOutcome({
           tone: 'ok',
-          text: `Match saved. This listing scored ${(res.score ?? 0).toFixed(1)}% for your request. Open "Recommended Matches" to see it.`,
+          message: 'matchSaved',
+          score: res.score ?? 0,
         })
       else
         setOutcome({
           tone: 'error',
-          text: 'This listing does not fit that request (crop, quantity, price, dates or distance).',
+          message: 'listingDoesNotFit',
         })
     })
 
@@ -1218,7 +1319,7 @@ function ListingDrawer({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#E4DDD4] bg-[#FAF8F5]/95 px-6 py-4 backdrop-blur">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-[#7A926F]">
-              Listing details
+              {t('listingDetails')}
             </p>
             <h2 className="font-serif text-xl font-bold text-[#4B362D]">{item.title}</h2>
           </div>
@@ -1230,7 +1331,11 @@ function ListingDrawer({
           </button>
         </div>
         <div className="p-6">
-          <CropArt className="h-56 w-full rounded-2xl" />
+          <ListingPhoto
+            src={item.imageUrls[0]}
+            alt={item.crop || item.title}
+            className="h-56 w-full rounded-2xl"
+          />
           <div className="mt-7 flex justify-between">
             <div>
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#7A926F]">
@@ -1241,24 +1346,27 @@ function ListingDrawer({
             <p className="text-2xl font-extrabold text-[#2D5A27]">
               {peso(item.price)}
               <span className="block text-right text-[11px] font-medium text-[#81776F]">
-                per {item.unitName || item.unitCode}
+                {t('per')} {item.unitName || item.unitCode}
               </span>
             </p>
           </div>
           <p className="mt-5 text-sm leading-7 text-[#6F665F]">
-            {item.description || 'The seller did not add a description.'}
+            {item.description || t('sellerDidNotAddDescription')}
           </p>
           <div className="my-6 grid grid-cols-2 gap-3">
-            <InfoBox label="Available stock" value={`${amount(item.quantity)} ${item.unitCode}`} />
+            <InfoBox label={t('availableStock')} value={`${amount(item.quantity)} ${item.unitCode}`} />
             <InfoBox
-              label="Minimum order"
-              value={item.minOrder !== null ? `${amount(item.minOrder)} ${item.unitCode}` : 'None'}
+              label={t('minimumOrder')}
+              value={item.minOrder !== null ? `${amount(item.minOrder)} ${item.unitCode}` : t('none')}
             />
-            <InfoBox label="Available from" value={longDate(item.availableFrom)} />
-            <InfoBox label="Until" value={item.availableUntil ? longDate(item.availableUntil) : 'Open'} />
+            <InfoBox
+              label={t('availableFrom')}
+              value={longDate(item.availableFrom, localeForLanguage(language))}
+            />
+            <InfoBox label={t('until')} value={item.availableUntil             ? longDate(item.availableUntil, localeForLanguage(language)) : t('openStatus')} />
           </div>
           <div className="rounded-xl border border-[#DED6CD] bg-white p-4">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">Seller</p>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">{t('seller')}</p>
             <div className="mt-3 flex items-center gap-3">
               <span className="grid size-11 place-items-center rounded-full bg-[#E4EFDF] font-bold text-[#2D5A27]">
                 {item.sellerName
@@ -1276,14 +1384,14 @@ function ListingDrawer({
             </div>
             {contact && (
               <p className="mt-3 border-t border-[#EEE8E1] pt-3 text-xs text-[#4C423B]">
-                <b>{contact.fullName}</b> · {contact.phone || 'No phone number'}
+                <b>{contact.fullName}</b> · {contact.phone || t('noPhoneNumber')}
               </p>
             )}
           </div>
 
           {contactError && (
             <div className="mt-4">
-              <Notice>{contactError}</Notice>
+              <Notice>{translateServerMessage(contactError, t)}</Notice>
             </div>
           )}
 
@@ -1291,13 +1399,15 @@ function ListingDrawer({
           
           <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
             <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
-              Pickup weather{weather.status === 'ok' && weather.place ? ` · ${weather.place}` : ''}
+              {t('pickupWeather')}{weather.status === 'ok' && weather.place ? ` · ${weather.place}` : ''}
             </p>
             {weather.status === 'loading' && (
-              <p className="mt-3 text-xs text-[#81776F]">Loading forecast…</p>
+              <p className="mt-3 text-xs text-[#81776F]">{t('loadingForecast')}</p>
             )}
             {weather.status === 'error' && (
-              <p className="mt-3 text-xs text-[#81776F]">{weather.message}</p>
+              <p className="mt-3 text-xs text-[#81776F]">
+                {translateServerMessage(weather.message, t)}
+              </p>
             )}
             {weather.status === 'ok' && (
               <div className="mt-3 grid grid-cols-3 gap-2">
@@ -1307,7 +1417,7 @@ function ListingDrawer({
                     className="rounded-lg bg-[#F7F4EF] p-2 text-center text-[11px] text-[#4C423B]"
                   >
                     <b className="block">
-                      {new Date(`${d.date}T00:00:00`).toLocaleDateString('en-PH', {
+                      {new Date(`${d.date}T00:00:00`).toLocaleDateString(localeForLanguage(language), {
                         weekday: 'short',
                         month: 'short',
                         day: 'numeric',
@@ -1318,26 +1428,26 @@ function ListingDrawer({
                       {Math.round(d.minC)}–{Math.round(d.maxC)}°C
                     </span>
                     <span className="block text-[#2D5A27]">
-                      {d.rainChance === null ? 'Rain: n/a' : `Rain ${d.rainChance}%`}
+                      {d.rainChance === null ? t('rainUnavailable') : `${t('rain')} ${d.rainChance}%`}
                     </span>
                   </div>
                 ))}
               </div>
             )}
-            <p className="mt-3 text-[9px] text-[#A0968E]">Weather data by Open-Meteo.com</p>
+            <p className="mt-3 text-[9px] text-[#A0968E]">{t('weatherCredit')}</p>
           </div>
 
           {matchOpen && (
             <div className="mt-4 rounded-xl border border-[#DED6CD] bg-white p-4">
               <p className="text-[10px] font-bold uppercase tracking-widest text-[#91877E]">
-                Match this listing with one of your requests
+                {t('matchListingToRequest')}
               </p>
-              {requests === null && !outcome && <p className="mt-3 text-xs text-[#81776F]">Loading…</p>}
+              {requests === null && !outcome && <p className="mt-3 text-xs text-[#81776F]">{t('loading')}</p>}
               {requests !== null && requests.length === 0 && (
                 <div className="mt-3 text-xs text-[#6F665F]">
-                  <p>You have no open requests yet.</p>
+                  <p>{t('noOpenRequestsYet')}</p>
                   <button onClick={onSubmitRequest} className="btn-primary mt-3 px-4">
-                    + Submit a crop request
+                    {t('submitCropRequestButton')}
                   </button>
                 </div>
               )}
@@ -1355,13 +1465,19 @@ function ListingDrawer({
                     ))}
                   </select>
                   <button disabled={matching || !requestId} onClick={runMatch} className="btn-primary">
-                    {matching ? 'Matching…' : 'Check fit and save match'}
+                    {matching ? t('matching') : t('checkFitSaveMatch')}
                   </button>
                 </div>
               )}
               {outcome && (
                 <div className="mt-3">
-                  <Notice tone={outcome.tone}>{outcome.text}</Notice>
+                  <Notice tone={outcome.tone}>
+                    {outcome.message === 'matchSaved'
+                      ? `${t('matchSaved')} ${outcome.score?.toFixed(1)}% ${t('forYourRequest')}`
+                      : outcome.message === 'listingDoesNotFit'
+                        ? t('listingDoesNotFit')
+                        : translateServerMessage(outcome.message, t)}
+                  </Notice>
                 </div>
               )}
             </div>
@@ -1369,10 +1485,10 @@ function ListingDrawer({
 
           <div className="sticky bottom-0 mt-6 flex gap-3 bg-[#FAF8F5] py-3">
             <button disabled={loadingContact} onClick={loadContact} className="btn-secondary flex-1">
-              <Icon name="message" size={16} /> {loadingContact ? 'Loading…' : 'Contact seller'}
+              <Icon name="message" size={16} /> {loadingContact ? t('loading') : t('contactSeller')}
             </button>
             <button onClick={openMatch} className="btn-primary flex-1">
-              Request match <Icon name="arrow" size={16} />
+              {t('requestMatch')} <Icon name="arrow" size={16} />
             </button>
           </div>
         </div>
@@ -1390,36 +1506,44 @@ function InfoBox({ label, value }: { label: string; value: string }) {
   )
 }
 
+
 function RequestsBoard() {
+  const { t } = useLanguage()
   const { loading, error, data, reload } = useRemote(() => getBuyerRequestsAction())
   const requests = data ?? []
 
   return (
     <div className="mx-auto max-w-[1200px] px-5 py-9 lg:px-8">
       <PageHeader
-        eyebrow="Open demand"
-        title="Active buyer requests"
-        subtitle="Find buyers looking for what you grow, and see which of your active listings fit their request."
+        eyebrow={t('openDemand')}
+        title={t('activeBuyerRequests')}
+        subtitle={t('buyerRequestsDescription')}
       >
         <div className="rounded-xl border border-[#DCD4C9] bg-white px-4 py-3 text-xs text-[#746A62]">
-          <b className="text-[#2D5A27]">{requests.length}</b> open requests
+          <b className="text-[#2D5A27]">{requests.length}</b> {t('openRequests')}
         </div>
       </PageHeader>
-      {loading && !data && <LoadingBlock text="Loading buyer requests…" />}
+
+      {loading && !data && (
+        <LoadingBlock text={t('loadingBuyerRequests')} />
+      )}
+
       {error && (
         <div className="mb-4">
-          <Notice>{error}</Notice>
+          <Notice>{translateServerMessage(error, t)}</Notice>
           <button onClick={reload} className="btn-secondary mt-3 px-4">
-            Try again
+            {t('tryAgain')}
           </button>
         </div>
       )}
+
       {data && requests.length === 0 && (
         <EmptyBlock
-          title="No open buyer requests"
-          text="When buyers submit requests, they will appear here."
+          title={t('noOpenBuyerRequests')}
+          text={t('buyerRequestsEmpty')}
         />
       )}
+
       <div className="space-y-4">
         {requests.map((r) => (
           <BuyerRequestCard key={r.id} r={r} />
@@ -1429,7 +1553,9 @@ function RequestsBoard() {
   )
 }
 
+
 function BuyerRequestCard({ r }: { r: BuyerRequestView }) {
+  const { language, t } = useLanguage()
   const [fit, setFit] = useState<FitItem[] | null>(null)
   const [fitError, setFitError] = useState('')
   const [pending, startTransition] = useTransition()
@@ -1450,12 +1576,15 @@ function BuyerRequestCard({ r }: { r: BuyerRequestView }) {
         <div className="p-5 md:p-6">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[#E5F0E1] px-2.5 py-1 text-[9px] font-extrabold tracking-wider text-[#2D6B29]">
-              OPEN
+              {t('openStatus')}
             </span>
             <span className="text-[10px] text-[#948A82]">
-              {age === 0 ? 'Posted today' : `Posted ${age} day${age === 1 ? '' : 's'} ago`}
+              {age === 0
+                ? t('postedToday')
+                : `${t('posted')} ${age} ${age === 1 ? t('dayAgo') : t('daysAgo')}`}
             </span>
           </div>
+
           <div className="mt-3 flex flex-col justify-between gap-4 sm:flex-row">
             <div>
               <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{r.crop}</h2>
@@ -1465,51 +1594,60 @@ function BuyerRequestCard({ r }: { r: BuyerRequestView }) {
             </div>
             <div className="sm:text-right">
               <p className="text-[10px] font-bold uppercase tracking-wider text-[#8D837B]">
-                Maximum budget
+                {t('maximumBudget')}
               </p>
               <p className="mt-1 text-lg font-extrabold text-[#2D5A27]">
                 {peso(r.budget)} / {r.unitCode}
               </p>
             </div>
           </div>
+
           <div className="mt-5 grid grid-cols-2 gap-4 border-y border-[#EEE8E1] py-4 sm:grid-cols-4">
             <ReqStat
               icon="box"
-              label="Quantity needed"
+              label={t('quantityNeeded')}
               value={`${amount(r.quantity)} ${r.unitCode}`}
-              sub={r.minQuantity !== null ? `Min ${amount(r.minQuantity)} ${r.unitCode}` : undefined}
+              sub={r.minQuantity !== null ? `${t('minimum')} ${amount(r.minQuantity)} ${r.unitCode}` : undefined}
             />
             <ReqStat
               icon="map"
-              label="Delivery to"
+              label={t('deliveryTo')}
               value={r.place}
-              sub={r.maxDistanceKm !== null ? `Within ${amount(r.maxDistanceKm)} km` : undefined}
+              sub={r.maxDistanceKm !== null ? `${t('within')} ${amount(r.maxDistanceKm)} km` : undefined}
             />
-            <ReqStat icon="calendar" label="Needed by" value={shortDate(r.neededBy)} />
+            <ReqStat
+              icon="calendar"
+              label={t('neededBy')}
+              value={shortDate(r.neededBy, localeForLanguage(language))}
+            />
             <div>
               <p className="text-[9px] font-bold uppercase tracking-wider text-[#958A81]">
-                Buyer note
+                {t('buyerNote')}
               </p>
               <p className="mt-1 line-clamp-2 text-xs leading-5 text-[#61574F]">
                 {r.notes ? `“${r.notes}”` : '—'}
               </p>
             </div>
           </div>
+
           {fitError && (
             <div className="mt-4">
-              <Notice>{fitError}</Notice>
+              <Notice>{translateServerMessage(fitError, t)}</Notice>
             </div>
           )}
+
           {fit && (
             <div className="mt-4 rounded-xl bg-[#F7F4EF] p-3 text-xs text-[#4C423B]">
               {fit.length === 0 ? (
-                <p>None of your active listings fit this request.</p>
+                <p>{t('noFittingListings')}</p>
               ) : (
                 <ul className="space-y-1">
                   {fit.map((f) => (
                     <li key={f.listingId} className="flex justify-between gap-3">
                       <span className="font-semibold">{f.title}</span>
-                      <b className="text-[#2D5A27]">{f.score.toFixed(1)}% fit</b>
+                      <b className="text-[#2D5A27]">
+                        {f.score.toFixed(1)}% {t('fit')}
+                      </b>
                     </li>
                   ))}
                 </ul>
@@ -1517,21 +1655,25 @@ function BuyerRequestCard({ r }: { r: BuyerRequestView }) {
             </div>
           )}
         </div>
+
         <div className="flex flex-row items-center justify-between gap-4 border-t border-[#E9E2DA] bg-[#F7F4EF] p-5 md:flex-col md:justify-center md:border-l md:border-t-0">
           <div className="text-center">
             <p className="text-2xl font-extrabold text-[#5C4033]">{r.fittingListings}</p>
             <p className="text-[9px] font-bold uppercase tracking-wider text-[#8C8178]">
-              of your listings fit
+              {t('ofYourListingsFit')}
             </p>
           </div>
           <button disabled={pending} onClick={check} className="btn-primary whitespace-nowrap">
-            {pending ? 'Checking…' : 'Show my fitting listings'} <Icon name="arrow" size={15} />
+            {pending ? t('checking') : t('showFittingListings')}
+            {' '}<Icon name="arrow" size={15} />
           </button>
         </div>
       </div>
     </article>
   )
 }
+
+
 
 function ReqStat({
   icon,
@@ -1556,6 +1698,7 @@ function ReqStat({
   )
 }
 
+
 function CreateForms({
   initialRole = 'SELLER',
   editingListingId = null,
@@ -1563,50 +1706,73 @@ function CreateForms({
   initialRole?: 'SELLER' | 'BUYER'
   editingListingId?: number | null
 }) {
-  const [tab, setTab] = useState<'seller' | 'buyer'>(initialRole === 'SELLER' ? 'seller' : 'buyer')
+  const { t } = useLanguage()
+  const [tab, setTab] = useState<'seller' | 'buyer'>(
+    initialRole === 'SELLER' ? 'seller' : 'buyer'
+  )
+
   return (
     <div className="mx-auto max-w-[880px] px-5 py-9">
       <PageHeader
-        eyebrow="Create an opportunity"
-        title={tab === 'seller' ? 'Post your harvest' : 'Tell sellers what you need'}
+        eyebrow={t('createOpportunity')}
+        title={
+          tab === 'seller'
+            ? t('postYourHarvest')
+            : t('tellSellersWhatYouNeed')
+        }
         subtitle={
           tab === 'seller'
-            ? 'Share accurate crop details to find serious buyers faster.'
-            : 'Create a buyer request and let CropFit find the best nearby listings.'
+            ? t('sellerFormDescription')
+            : t('buyerFormDescription')
         }
       />
+
       <div className="overflow-hidden rounded-2xl border border-[#DED6CC] bg-white shadow-[0_12px_40px_rgba(77,54,42,.08)]">
         <div className="grid grid-cols-2 border-b border-[#E6DFD6] bg-[#F5F1EC] p-2">
           <button
             onClick={() => setTab('seller')}
-            className={`rounded-xl py-3 text-sm font-bold transition ${tab === 'seller' ? 'bg-white text-[#2D5A27] shadow-sm' : 'text-[#897E75]'}`}
+            className={`rounded-xl py-3 text-sm font-bold transition ${
+              tab === 'seller'
+                ? 'bg-white text-[#2D5A27] shadow-sm'
+                : 'text-[#897E75]'
+            }`}
           >
-            Seller · Post Crop Listing
+            {t('sellerPostCropListing')}
           </button>
+
           <button
             onClick={() => setTab('buyer')}
-            className={`rounded-xl py-3 text-sm font-bold transition ${tab === 'buyer' ? 'bg-white text-[#2D5A27] shadow-sm' : 'text-[#897E75]'}`}
+            className={`rounded-xl py-3 text-sm font-bold transition ${
+              tab === 'buyer'
+                ? 'bg-white text-[#2D5A27] shadow-sm'
+                : 'text-[#897E75]'
+            }`}
           >
-            Buyer · Submit Request
+            {t('buyerSubmitRequest')}
           </button>
         </div>
-              {tab === 'seller' ? (
-        <SellerForm editingListingId={editingListingId} />
-      ) : (
-        <BuyerForm />
-      )}
-            </div>
-          </div>
-        )
-      }
+
+        {tab === 'seller' ? (
+          <SellerForm editingListingId={editingListingId} />
+        ) : (
+          <BuyerForm />
+        )}
+      </div>
+    </div>
+  )
+}
+
+
 
 
 
 function SellerForm({
+
   editingListingId = null,
 }: {
   editingListingId?: number | null
 }) {
+  const { t } = useLanguage()
   const [catalog, setCatalog] = useState<CatalogData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [loadMessage, setLoadMessage] = useState('')
@@ -1614,6 +1780,25 @@ function SellerForm({
   const [form, setForm] = useState<Record<string, string>>({})
   const [result, setResult] = useState<ListingState | null>(null)
   const [pending, startTransition] = useTransition()
+  const [savedImages, setSavedImages] = useState<{ path: string; url: string }[]>([])
+  const [newImages, setNewImages] = useState<File[]>([])
+  const [pendingImageUploads, setPendingImageUploads] = useState<
+    { signature: string; path: string }[]
+  >([])
+  const [newImagePreviews, setNewImagePreviews] = useState<string[]>([])
+  const [imagesChanged, setImagesChanged] = useState(false)
+  const [uploadingImages, setUploadingImages] = useState(false)
+  const [imageErrorKeys, setImageErrorKeys] = useState<string[]>([])
+  const [createdListingId, setCreatedListingId] = useState<number | null>(null)
+
+  useEffect(() => {
+    const previewUrls = newImages.map((file) => URL.createObjectURL(file))
+    setNewImagePreviews(previewUrls)
+
+    return () => {
+      previewUrls.forEach((url) => URL.revokeObjectURL(url))
+    }
+  }, [newImages])
 
   useEffect(() => {
     let cancelled = false
@@ -1644,6 +1829,8 @@ function SellerForm({
           }
 
           const draft = draftResult.data
+          setSavedImages(draft.images)
+          setImagesChanged(false)
           const locations = catalogData.locations
           const isCustomBarangay = Boolean(draft.customBarangay)
 
@@ -1710,6 +1897,157 @@ function SellerForm({
 
   const isOtherBarangay = form.barangayId === 'other'
 
+  const addImages = (files: File[]) => {
+    const errors: string[] = []
+    const additions: File[] = []
+    const existingSignatures = new Set(
+      newImages.map((file) => `${file.name}:${file.size}:${file.lastModified}`),
+    )
+
+    for (const file of files) {
+      if (!(LISTING_IMAGE_TYPES as readonly string[]).includes(file.type)) {
+        errors.push('imageTypeInvalid')
+        continue
+      }
+
+      if (file.size > MAX_LISTING_IMAGE_BYTES) {
+        errors.push('imageTooLarge')
+        continue
+      }
+
+      if (file.size === 0) {
+        errors.push('imageEmpty')
+        continue
+      }
+
+      if (savedImages.length + newImages.length + additions.length >= MAX_LISTING_IMAGES) {
+        errors.push('imageLimitReached')
+        continue
+      }
+
+      const signature = `${file.name}:${file.size}:${file.lastModified}`
+      if (!existingSignatures.has(signature)) {
+        existingSignatures.add(signature)
+        additions.push(file)
+      }
+    }
+
+    if (additions.length > 0) {
+      setNewImages((current) => [...current, ...additions])
+      setImagesChanged(true)
+    }
+    setImageErrorKeys([...new Set(errors)])
+  }
+
+  const removeNewImage = (index: number) => {
+    const file = newImages[index]
+    if (!file) return
+
+    const signature = `${file.name}:${file.size}:${file.lastModified}`
+    const pendingUpload = pendingImageUploads.find(
+      (upload) => upload.signature === signature,
+    )
+    setNewImages((current) => current.filter((_, currentIndex) => currentIndex !== index))
+    setPendingImageUploads((current) =>
+      current.filter((upload) => upload.signature !== signature),
+    )
+    setImagesChanged(true)
+    setImageErrorKeys([])
+
+    if (pendingUpload) {
+      void (async () => {
+        try {
+          const { error } = await createBrowserSupabaseClient()
+            .storage.from(LISTING_IMAGES_BUCKET)
+            .remove([pendingUpload.path])
+          if (error) {
+            console.error('LISTING IMAGE REMOVE ERROR:', error.message, error.name)
+            setImageErrorKeys(['imageCleanupFailed'])
+          }
+        } catch (error) {
+          console.error('LISTING IMAGE REMOVE ERROR:', error)
+          setImageErrorKeys(['imageCleanupFailed'])
+        }
+      })()
+    }
+  }
+
+  const saveImages = async (listingId: number) => {
+    setImageErrorKeys([])
+    setUploadingImages(newImages.length > 0)
+    const uploadsBySignature = new Map(
+      pendingImageUploads.map((upload) => [upload.signature, upload.path]),
+    )
+    let failureKey = 'imageUploadFailed'
+
+    try {
+      const supabase = createBrowserSupabaseClient()
+      for (const file of newImages) {
+        const signature = `${file.name}:${file.size}:${file.lastModified}`
+        if (uploadsBySignature.has(signature)) continue
+
+        const extension =
+          file.type === 'image/jpeg' ? 'jpg' : file.type === 'image/png' ? 'png' : 'webp'
+        const path = `${listingId}/${crypto.randomUUID()}.${extension}`
+        const { error } = await supabase.storage
+          .from(LISTING_IMAGES_BUCKET)
+          .upload(path, file, {
+            cacheControl: '3600',
+            contentType: file.type,
+            upsert: false,
+          })
+
+        if (error) {
+          console.error('LISTING IMAGE UPLOAD ERROR:', error.message, error.name)
+          throw new Error('upload')
+        }
+        uploadsBySignature.set(signature, path)
+        setPendingImageUploads(
+          Array.from(uploadsBySignature, ([fileSignature, imagePath]) => ({
+            signature: fileSignature,
+            path: imagePath,
+          })),
+        )
+      }
+
+      const uploadedPaths = newImages.map((file) =>
+        uploadsBySignature.get(`${file.name}:${file.size}:${file.lastModified}`),
+      ).filter((path): path is string => Boolean(path))
+      failureKey = 'imageSyncFailed'
+      const result = await saveListingImagesAction(listingId, [
+        ...savedImages.map((image) => image.path),
+        ...uploadedPaths,
+      ])
+
+      if (!result.ok) {
+        console.error('LISTING IMAGE REFERENCE SAVE ERROR:', result.error)
+        throw new Error('sync')
+      }
+
+      const publicClient = createBrowserSupabaseClient()
+      setSavedImages((current) => [
+        ...current,
+        ...uploadedPaths.map((path) => ({
+          path,
+          url: publicClient.storage.from(LISTING_IMAGES_BUCKET).getPublicUrl(path).data.publicUrl,
+        })),
+      ])
+      setNewImages([])
+      setPendingImageUploads([])
+      setImagesChanged(false)
+      return true
+    } catch (error) {
+      console.error('LISTING IMAGE SAVE ERROR:', error)
+      setPendingImageUploads(
+        Array.from(uploadsBySignature, ([signature, path]) => ({ signature, path })),
+      )
+      setImageErrorKeys([failureKey])
+      return false
+    } finally {
+      setUploadingImages(false)
+    }
+  }
+
   const submit = (status: 'DRAFT' | 'ACTIVE') => {
     setResult(null)
 
@@ -1725,22 +2063,37 @@ function SellerForm({
         status,
       }
 
+      let listingId = editingListingId ?? createdListingId
       let res: ListingState
 
-      if (editingListingId !== null) {
-        res = await updateDraftListingAction(editingListingId, input)
+      if (listingId !== null) {
+        res = await updateDraftListingAction(listingId, input)
 
         if (res.ok && status === 'ACTIVE') {
-          res = await setListingStatusAction(editingListingId, 'ACTIVE')
+          res = await setListingStatusAction(listingId, 'ACTIVE')
         }
       } else {
         res = await createListingAction(input)
+        if (res.ok) listingId = res.listingId ?? null
       }
 
       setResult(res)
 
-      if (res.ok && editingListingId === null) {
+      if (!res.ok) return
+
+      if (listingId !== null && imagesChanged) {
+        if (editingListingId === null) setCreatedListingId(listingId)
+        const imagesSaved = await saveImages(listingId)
+        if (!imagesSaved) return
+      }
+
+      if (editingListingId === null) {
         setForm({})
+        setSavedImages([])
+        setNewImages([])
+        setImagesChanged(false)
+        setImageErrorKeys([])
+        setCreatedListingId(null)
       }
     })
   }
@@ -1758,32 +2111,32 @@ function SellerForm({
     >
       {loadFailed && (
         <p className="mb-5 rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
-          Could not load crops and locations. Refresh the page and try again.
+          {t('loadCropsError')}
         </p>
       )}
 
       {loadMessage && (
         <p className="mb-5 rounded-xl border border-[#E8C9C0] bg-[#FAECE8] p-3 text-xs text-[#8E4034]">
-          {loadMessage}
+      {translateServerMessage(loadMessage, t)}
         </p>
       )}
 
       {loadingDraft && (
         <p className="mb-5 text-xs text-[#81766D]">
-          Loading your saved draft...
+          {t('loadingSavedDraft')}
         </p>
       )}
 
-      <FormSection n="01" title="Crop basics">
-        <Field label="Listing title" wide>
+      <FormSection n="01" title={t('cropBasics')}>
+        <Field label={t('listingTitle')} wide>
           <input
             value={form.title ?? ''}
             onChange={(e) => set('title', e.target.value)}
-            placeholder="e.g. Fresh Palay – Ampayon"
+            placeholder={t('cropTitlePlaceholder')}
           />
         </Field>
 
-        <Field label="Crop type">
+        <Field label={t('cropType')}>
           <select
             value={form.cropTypeId ?? ''}
             onChange={(e) =>
@@ -1794,7 +2147,7 @@ function SellerForm({
               })
             }
           >
-            <option value="">Select a crop type</option>
+            <option value="">{t('selectCropType')}</option>
             {categories.map((category) => (
               <optgroup key={category} label={category}>
                 {crops
@@ -1810,25 +2163,25 @@ function SellerForm({
         </Field>
 
         {form.cropTypeId === '11' && (
-          <Field label="Enter crop name">
+          <Field label={t('enterCropName')}>
             <input
               type="text"
               maxLength={150}
               value={form.customCropName ?? ''}
               onChange={(e) => set('customCropName', e.target.value)}
-              placeholder="e.g. Dragon Fruit"
+              placeholder={t('customCropPlaceholder')}
             />
           </Field>
         )}
 
-        <Field label="Selling unit">
+        <Field label={t('sellingUnit')}>
           <select
             value={form.unitId ?? ''}
             onChange={(e) => set('unitId', e.target.value)}
             disabled={!selectedCrop}
           >
             <option value="">
-              {selectedCrop ? 'Select a unit' : 'Choose a crop first'}
+              {selectedCrop ? t('selectUnit') : t('chooseCropFirst')}
             </option>
             {(selectedCrop?.units ?? []).map((u) => (
               <option key={u.id} value={u.id}>
@@ -1839,49 +2192,49 @@ function SellerForm({
         </Field>
       </FormSection>
 
-      <FormSection n="02" title="Quantity & pricing">
-        <Field label="Quantity available">
+      <FormSection n="02" title={t('quantityPricing')}>
+        <Field label={t('quantityAvailable')}>
           <input
             type="number"
             min="0"
             step="any"
             value={form.quantity ?? ''}
             onChange={(e) => set('quantity', e.target.value)}
-            placeholder="120"
+            placeholder={t('quantityPlaceholder')}
           />
         </Field>
 
-        <Field label="Minimum order quantity">
+        <Field label={t('minimumOrderQuantity')}>
           <input
             type="number"
             min="0"
             step="any"
             value={form.minOrder ?? ''}
             onChange={(e) => set('minOrder', e.target.value)}
-            placeholder="5"
+            placeholder={t('minimumOrderPlaceholder')}
           />
         </Field>
 
-        <Field label="Price per unit (₱)">
+        <Field label={t('pricePerUnit')}>
           <input
             type="number"
             min="0"
             step="any"
             value={form.price ?? ''}
             onChange={(e) => set('price', e.target.value)}
-            placeholder="1150.00"
+            placeholder={t('pricePlaceholder')}
           />
         </Field>
       </FormSection>
 
-      <FormSection n="03" title="Location & availability">
-        <Field label="Region">
+      <FormSection n="03" title={t('locationAvailability')}>
+        <Field label={t('region')}>
           <select disabled value="region">
             <option value="region">{regionName}</option>
           </select>
         </Field>
 
-        <Field label="Province">
+        <Field label={t('province')}>
           <select
             value={form.provinceId ?? ''}
             onChange={(e) =>
@@ -1893,7 +2246,7 @@ function SellerForm({
               })
             }
           >
-            <option value="">Select province</option>
+            <option value="">{t('selectProvince')}</option>
             {provinces.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -1902,7 +2255,7 @@ function SellerForm({
           </select>
         </Field>
 
-        <Field label="City / Municipality">
+        <Field label={t('cityMunicipality')}>
           <select
             value={form.cityId ?? ''}
             onChange={(e) =>
@@ -1914,7 +2267,7 @@ function SellerForm({
             }
             disabled={!form.provinceId}
           >
-            <option value="">Select city / municipality</option>
+            <option value="">{t('selectCityMunicipality')}</option>
             {cities.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -1923,7 +2276,7 @@ function SellerForm({
           </select>
         </Field>
 
-        <Field label="Barangay">
+        <Field label={t('barangay')}>
           <select
             value={form.barangayId ?? ''}
             onChange={(e) =>
@@ -1934,29 +2287,29 @@ function SellerForm({
             }
             disabled={!form.cityId}
           >
-            <option value="">Select barangay</option>
+            <option value="">{t('selectBarangay')}</option>
             {barangays.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
               </option>
             ))}
-            <option value="other">Other Barangay</option>
+            <option value="other">{t('otherBarangay')}</option>
           </select>
         </Field>
 
         {isOtherBarangay && (
-          <Field label="Enter barangay name">
+         <Field label={t('enterBarangayName')}>
             <input
               type="text"
               maxLength={150}
               value={form.customBarangay ?? ''}
               onChange={(e) => set('customBarangay', e.target.value)}
-              placeholder="Type your barangay name"
+              placeholder={t('enterBarangayName')}
             />
           </Field>
         )}
 
-        <Field label="Available from">
+        <Field label={t('availableFrom')}>
           <input
             type="date"
             value={form.availableFrom ?? ''}
@@ -1964,7 +2317,7 @@ function SellerForm({
           />
         </Field>
 
-        <Field label="Available until">
+        <Field label={t('availableUntil')}>
           <input
             type="date"
             value={form.availableUntil ?? ''}
@@ -1973,26 +2326,93 @@ function SellerForm({
         </Field>
       </FormSection>
 
-      <FormSection n="04" title="Story & photos">
-        <Field label="Description" wide>
+      <FormSection n="04" title={t('storyPhotos')}>
+        <Field label={t('description')} wide>
           <textarea
             rows={4}
             value={form.description ?? ''}
             onChange={(e) => set('description', e.target.value)}
-            placeholder="Describe the quality, harvest method, handling, and pickup details..."
+            placeholder={t('sellerDescriptionPlaceholder')}
           />
         </Field>
 
         <div className="col-span-full">
-          <p className="form-label">Listing images</p>
-          <div className="mt-2 rounded-xl border border-dashed border-[#BFB3A8] bg-[#FAF8F5] p-5 text-center text-xs text-[#81766D]">
-            <Icon name="upload" />
-            <p className="mt-2 font-bold">
-              Photo upload is not available yet
-            </p>
-            <p className="mt-1 text-[10px]">
-              Your listing will show a crop placeholder instead.
-            </p>
+          <p className="form-label">{t('listingImages')}</p>
+          <div className="mt-2 rounded-xl border border-dashed border-[#BFB3A8] bg-[#FAF8F5] p-4 text-xs text-[#81766D]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <label className="btn-secondary inline-flex cursor-pointer items-center gap-2 px-4 py-2">
+                <Icon name="upload" size={15} />
+                {t('addCropImages')}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={pending || savedImages.length + newImages.length >= MAX_LISTING_IMAGES}
+                  onChange={(event) => {
+                    addImages(Array.from(event.currentTarget.files ?? []))
+                    event.currentTarget.value = ''
+                  }}
+                  className="sr-only"
+                />
+              </label>
+              <span className="text-[10px]">{savedImages.length + newImages.length}/{MAX_LISTING_IMAGES}</span>
+            </div>
+            <p className="mt-2 text-[10px] leading-5">{t('imageUploadHelp')}</p>
+
+            {uploadingImages && (
+              <p className="mt-3 font-semibold text-[#5C4033]">{t('uploadingImages')}</p>
+            )}
+
+            {imageErrorKeys.map((key) => (
+              <p key={key} className="mt-2 text-xs font-semibold text-[#8E4034]">
+                {t(key)}
+              </p>
+            ))}
+
+            {(savedImages.length > 0 || newImages.length > 0) && (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {savedImages.map((image, index) => (
+                  <div key={image.path} className="relative overflow-hidden rounded-lg border border-[#DED6CD] bg-white">
+                    <ListingPhoto
+                      src={image.url}
+                      alt={`${t('listingImageAlt')} ${index + 1}`}
+                      className="h-32 w-full"
+                    />
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => {
+                        setSavedImages((current) => current.filter((entry) => entry.path !== image.path))
+                        setImagesChanged(true)
+                        setImageErrorKeys([])
+                      }}
+                      aria-label={`${t('removeImage')} ${index + 1}`}
+                      className="absolute right-2 top-2 rounded-md bg-white/95 px-2 py-1 text-[10px] font-bold text-[#8E4034] shadow"
+                    >
+                      {t('removeImage')}
+                    </button>
+                  </div>
+                ))}
+                {newImages.map((file, index) => (
+                  <div key={`${file.name}:${file.size}:${file.lastModified}`} className="relative overflow-hidden rounded-lg border border-[#DED6CD] bg-white">
+                    <ListingPhoto
+                      src={newImagePreviews[index]}
+                      alt={`${t('listingImageAlt')} ${savedImages.length + index + 1}`}
+                      className="h-32 w-full"
+                    />
+                    <button
+                      type="button"
+                      disabled={pending}
+                      onClick={() => removeNewImage(index)}
+                      aria-label={`${t('removeImage')} ${savedImages.length + index + 1}`}
+                      className="absolute right-2 top-2 rounded-md bg-white/95 px-2 py-1 text-[10px] font-bold text-[#8E4034] shadow"
+                    >
+                      {t('removeImage')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </FormSection>
@@ -2005,14 +2425,14 @@ function SellerForm({
               : 'border-[#E8C9C0] bg-[#FAECE8] text-[#8E4034]'
           }`}
         >
-          {message}
+          {message && translateServerMessage(message, t)}
         </p>
       )}
 {result?.ok && (
   <p className="mb-5 rounded-xl border border-[#BFD3B8] bg-[#EEF4EB] p-3 text-xs text-[#2D5A27]">
     {editingListingId !== null
-      ? `Draft updated (number ${editingListingId}).`
-      : `Listing saved (number ${result.listingId}).`}
+      ? `${t('listingDraftUpdated')} ${editingListingId}).`
+      : `${t('listingSaved')} ${result.listingId}).`}
   </p>
 )}
 
@@ -2023,7 +2443,7 @@ function SellerForm({
           onClick={() => submit('DRAFT')}
           className="btn-secondary px-5"
         >
-          {pending && editingListingId !== null ? 'Saving…' : 'Save as DRAFT'}
+          {pending && editingListingId !== null ? t('saving'): t('saveAsDraft')}
         </button>
 
         <button
@@ -2031,7 +2451,7 @@ function SellerForm({
           disabled={pending || !catalog || loadingDraft}
           className="btn-primary px-5"
         >
-          {pending ? 'Saving…' : 'Publish ACTIVE listing'}{' '}
+          {pending ? t('saving') : t('publishActiveListing')}{' '}
           <Icon name="arrow" size={15} />
         </button>
       </div>
@@ -2042,6 +2462,7 @@ function SellerForm({
 
 
 function BuyerForm() {
+  const { t } = useLanguage()
   const [catalog, setCatalog] = useState<CatalogData | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [form, setForm] = useState<Record<string, string>>({})
@@ -2108,12 +2529,12 @@ function BuyerForm() {
     >
       {loadFailed && (
         <div className="mb-5">
-          <Notice>Could not load crops and locations. Refresh the page and try again.</Notice>
+          <Notice>{t('loadCropsError')}</Notice>
         </div>
       )}
 
-      <FormSection n="01" title="What do you need?">
-        <Field label="Crop type">
+      <FormSection n="01" title={t('whatDoYouNeed')}>
+        <Field label={t('cropType')}>
   <select
     value={form.cropTypeId ?? ''}
     onChange={(e) =>
@@ -2124,7 +2545,7 @@ function BuyerForm() {
       })
     }
   >
-    <option value="">Select a crop type</option>
+    <option value="">{t('selectCropType')}</option>
     {categories.map((category) => (
       <optgroup key={category} label={category}>
         {crops
@@ -2140,24 +2561,24 @@ function BuyerForm() {
 </Field>
 
 {form.cropTypeId === '11' && (
-  <Field label="Enter crop name">
+  <Field label={t('enterCropName')}>
     <input
       type="text"
       maxLength={150}
       value={form.customCropName ?? ''}
       onChange={(e) => set('customCropName', e.target.value)}
-      placeholder="e.g. Dragon Fruit"
+      placeholder={t('customCropPlaceholder')}
     />
   </Field>
 )}
 
-        <Field label="Unit">
+        <Field label={t('unit')}>
           <select
             value={form.unitId ?? ''}
             onChange={(e) => set('unitId', e.target.value)}
             disabled={!selectedCrop}
           >
-            <option value="">{selectedCrop ? 'Select a unit' : 'Choose a crop first'}</option>
+            <option value="">{selectedCrop ? t('selectUnit') : t('chooseCropFirst')}</option>
             {(selectedCrop?.units ?? []).map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name} ({u.code})
@@ -2166,7 +2587,7 @@ function BuyerForm() {
           </select>
         </Field>
 
-        <Field label="Quantity needed">
+        <Field label={t('quantityNeededLabel')}>
           <input
             type="number"
             min="0"
@@ -2177,7 +2598,7 @@ function BuyerForm() {
           />
         </Field>
 
-        <Field label="Minimum quantity acceptable">
+        <Field label={t('minimumQuantityAcceptable')}>
           <input
             type="number"
             min="0"
@@ -2188,7 +2609,7 @@ function BuyerForm() {
           />
         </Field>
 
-        <Field label="Maximum budget per unit (₱)" wide>
+        <Field label={t('maximumBudgetPerUnit')} wide>
           <input
             type="number"
             min="0"
@@ -2200,14 +2621,14 @@ function BuyerForm() {
         </Field>
       </FormSection>
 
-      <FormSection n="02" title="Delivery details">
-        <Field label="Delivery region">
+      <FormSection n="02" title={t('deliveryDetails')}>
+        <Field label={t('deliveryRegion')}>
           <select disabled value="region">
             <option value="region">{regionName}</option>
           </select>
         </Field>
 
-        <Field label="Province">
+        <Field label={t('province')}>
           <select
             value={form.provinceId ?? ''}
             onChange={(e) =>
@@ -2219,7 +2640,7 @@ function BuyerForm() {
               })
             }
           >
-            <option value="">Select province</option>
+            <option value="">{t('selectProvince')}</option>
             {provinces.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -2228,7 +2649,7 @@ function BuyerForm() {
           </select>
         </Field>
 
-        <Field label="City / Municipality">
+        <Field label={t('cityMunicipality')}>
           <select
             value={form.cityId ?? ''}
             onChange={(e) =>
@@ -2240,7 +2661,7 @@ function BuyerForm() {
             }
             disabled={!form.provinceId}
           >
-            <option value="">Select city / municipality</option>
+            <option value="">{t('selectCityMunicipality')}</option>
             {cities.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
@@ -2249,7 +2670,7 @@ function BuyerForm() {
           </select>
         </Field>
 
-        <Field label="Barangay (used to measure distance)">
+        <Field label={t('barangayDistanceHelp')}>
           <select
             value={form.barangayId ?? ''}
             onChange={(e) =>
@@ -2260,29 +2681,29 @@ function BuyerForm() {
             }
             disabled={!form.cityId}
           >
-            <option value="">Select barangay</option>
+            <option value="">{t('selectBarangay')}</option>
             {barangays.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.name}
               </option>
             ))}
-            <option value="other">Other Barangay</option>
+            <option value="other">{t('otherBarangay')}</option>
           </select>
         </Field>
 
         {isOtherBarangay && (
-          <Field label="Enter your barangay name" wide>
+          <Field label={t('enterBarangayName')} wide>
             <input
               type="text"
               maxLength={150}
               value={form.customBarangay ?? ''}
               onChange={(e) => set('customBarangay', e.target.value)}
-              placeholder="Enter your barangay name"
+              placeholder={t('enterYourBarangayName')}
             />
           </Field>
         )}
 
-        <Field label="Needed by">
+        <Field label={t('neededBy')}>
           <input
             type="date"
             value={form.neededBy ?? ''}
@@ -2290,7 +2711,7 @@ function BuyerForm() {
           />
         </Field>
 
-        <Field label="Maximum distance">
+        <Field label={t('maximumDistance')}>
           <div className="pt-2">
             <input
               type="range"
@@ -2309,39 +2730,39 @@ function BuyerForm() {
         </Field>
       </FormSection>
 
-      <FormSection n="03" title="Additional notes">
-        <Field label="Notes for sellers" wide>
+      <FormSection n="03" title={t('additionalNotes')}>
+        <Field label={t('notesForSellers')} wide>
           <textarea
             rows={5}
             value={form.notes ?? ''}
             onChange={(e) => set('notes', e.target.value)}
-            placeholder="Quality requirements, delivery schedule, intended use, and other important details..."
+            placeholder={t('buyerNotesPlaceholder')}
           />
         </Field>
       </FormSection>
 
       {problem && (
         <div className="mb-5">
-          <Notice>{problem}</Notice>
+          <Notice>{translateServerMessage(problem, t)}</Notice>
         </div>
       )}
 
       {result?.ok && (
         <div className="mb-5">
           <Notice tone="ok">
-            Request saved (number {result.requestId}).{' '}
+            {t('requestSaved')} {result.requestId}).{' '}
             {result.matchCount === null || result.matchCount === undefined
-              ? 'The matching could not run yet.'
+              ? t('matchingCouldNotRun')
               : result.matchCount === 0
-                ? 'No active listing fits it yet. New listings are matched whenever you open Recommended Matches.'
-                : `${result.matchCount} matching listing${result.matchCount === 1 ? '' : 's'} found. Open Recommended Matches to see them.`}
+                ? t('noActiveListingFits')
+                : `${result.matchCount} ${t('matchingListingsFound')}`}
           </Notice>
         </div>
       )}
 
       <div className="flex justify-end border-t border-[#ECE6DF] pt-6">
         <button type="submit" disabled={pending || !catalog} className="btn-primary px-6">
-          {pending ? 'Saving…' : 'Find matches & post request'} <Icon name="arrow" size={15} />
+          {pending ? t('saving') : t('findMatchesPostRequest')} <Icon name="arrow" size={15} />
         </button>
       </div>
     </form>
@@ -2397,6 +2818,7 @@ function Field({
       role: 'SELLER' | 'BUYER'
       onEditListing: (id: number) => void
     }) {
+  const { t } = useLanguage()
   const isSeller = role === 'SELLER'
   const displayName = (isSeller ? user.sellerName : user.buyerName) ?? user.fullName
   const typeLabel = (isSeller ? user.sellerType : user.buyerType) ?? ''
@@ -2410,12 +2832,12 @@ function Field({
   return (
     <div className="mx-auto max-w-[1200px] px-5 py-9 lg:px-8">
       <PageHeader
-        eyebrow="Account & activity"
-        title={isSeller ? 'My crop listings' : 'My crop requests'}
+        eyebrow={t('accountActivity')}
+        title={isSeller ? t('profileSellerTitle') : t('profileBuyerTitle')}
         subtitle={
           isSeller
-            ? 'Manage the crops you have posted. Withdraw or republish a listing at any time.'
-            : 'Track your purchase requests and the matches found for them.'
+            ? t('managePostedCrops')
+            : t('trackPurchaseRequests')
         }
       />
       <section className="relative overflow-hidden rounded-2xl border border-[#DCD3C9] bg-white">
@@ -2428,7 +2850,7 @@ function Field({
             <div className="flex-1 pt-1 md:pt-12">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-serif text-2xl font-bold text-[#4B362D]">{displayName}</h2>
-                <span className="status active">ACTIVE</span>
+                <span className="status active">{t('active')}</span>
               </div>
               <p className="mt-1 text-sm text-[#786F67]">
                 {user.fullName}
@@ -2443,18 +2865,18 @@ function Field({
             <div className="flex gap-2 md:mt-12">
               {user.roles.map((r) => (
                 <span key={r} className="role">
-                  {r}
+                  {r === 'SELLER' ? t('seller') : t('buyer')}
                 </span>
               ))}
             </div>
           </div>
           <div className="mt-6 grid grid-cols-1 gap-2 border-t border-[#ECE6DF] pt-5 text-xs sm:grid-cols-2">
             <p>
-              <span className="profile-label">Email</span>
+              <span className="profile-label">{t('email')}</span>
               {user.email}
             </p>
             <p>
-              <span className="profile-label">Phone</span>
+              <span className="profile-label">{t('phone')}</span>
               {user.phone || '—'}
             </p>
           </div>
@@ -2462,7 +2884,7 @@ function Field({
       </section>
       <section className="mt-7 overflow-hidden rounded-2xl border border-[#DED6CC] bg-white">
         <div className="flex border-b border-[#E9E3DC] px-5">
-          <span className="tab tab-active">{isSeller ? 'My Crop Listings' : 'My Crop Requests'}</span>
+          <span className="tab tab-active">{isSeller ? t('myCropListings') : t('profileBuyerTitle')}</span>
         </div>
         <div className="overflow-x-auto">
             {isSeller ? (
@@ -2478,6 +2900,7 @@ function Field({
 
 
 function RequestsTable() {
+  const { language, t } = useLanguage()
   const { loading, error, data, reload } = useRemote(() => getMyRequestsAction())
   const [pending, startTransition] = useTransition()
   const [note, setNote] = useState('')
@@ -2495,9 +2918,9 @@ function RequestsTable() {
     })
 
   const formatDate = (date: string | null) => {
-    if (!date) return 'Not specified'
+    if (!date) return t('notSpecified')
 
-    return new Intl.DateTimeFormat('en-PH', {
+    return new Intl.DateTimeFormat(localeForLanguage(language), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -2505,13 +2928,13 @@ function RequestsTable() {
   }
 
   if (loading && !data) {
-    return <LoadingBlock text="Loading your requests…" />
+    return <LoadingBlock text={t('loadingRequests')} />
   }
 
   if (error) {
     return (
       <div className="p-6">
-        <Notice>{error}</Notice>
+        <Notice>{translateServerMessage(error, t)}</Notice>
       </div>
     )
   }
@@ -2521,7 +2944,7 @@ function RequestsTable() {
   if (rows.length === 0) {
     return (
       <div className="p-10 text-center text-sm text-[#776E67]">
-        You have not submitted a crop request yet.
+        {t('noCropRequestSubmitted')}
       </div>
     )
   }
@@ -2530,20 +2953,24 @@ function RequestsTable() {
     <>
       {note && (
         <div className="p-4">
-          <Notice>{note}</Notice>
+          <Notice>
+            {note === 'Request cancelled successfully.'
+              ? t('requestCancelled')
+              : translateServerMessage(note, t)}
+          </Notice>
         </div>
       )}
 
       <table>
         <thead>
           <tr>
-            <th>Crop Request</th>
-            <th>Quantity Needed</th>
-            <th>Maximum Budget</th>
-            <th>Needed By</th>
-            <th>Location</th>
-            <th>Matches</th>
-            <th>Status</th>
+            <th>{t('cropRequest')}</th>
+            <th>{t('quantityNeeded')}</th>
+            <th>{t('maximumBudgetTable')}</th>
+            <th>{t('neededBy')}</th>
+            <th>{t('location')}</th>
+            <th>{t('matches')}</th>
+            <th>{t('status')}</th>
             <th></th>
           </tr>
         </thead>
@@ -2552,7 +2979,7 @@ function RequestsTable() {
           {rows.map((r) => (
             <tr key={r.id}>
               <td>
-                <b>{r.crop || 'Crop request'}</b>
+                <b>{r.crop || t('cropRequest')}</b>
               </td>
 
               <td>
@@ -2560,7 +2987,7 @@ function RequestsTable() {
                 {r.minQuantity !== null && (
                   <span>
                     <br />
-                    Minimum: {amount(r.minQuantity)} {r.unitCode}
+                    {t('minimumLabel')} {amount(r.minQuantity)} {r.unitCode}
                   </span>
                 )}
               </td>
@@ -2576,13 +3003,13 @@ function RequestsTable() {
               <td>
                 <b>{r.matchCount}</b>
                 {r.newCount > 0 && (
-                  <span> ({r.newCount} new)</span>
+                  <span> ({r.newCount} {t('newCount')})</span>
                 )}
               </td>
 
               <td>
                 <span className={`status ${r.status.toLowerCase()}`}>
-                  {r.status}
+                  {localizedStatus(r.status, t)}
                 </span>
               </td>
 
@@ -2593,7 +3020,7 @@ function RequestsTable() {
                     onClick={() => cancel(r.id)}
                     className="table-action"
                   >
-                    Cancel
+                    {t('cancel')}
                   </button>
                 )}
               </td>
@@ -2610,6 +3037,7 @@ function ListingsTable({
 }: {
   onEditListing: (id: number) => void
 }) {
+  const { language, t } = useLanguage()
   const { loading, error, data, reload } = useRemote(() => getMyListingsAction())
   const [pending, startTransition] = useTransition()
   const [note, setNote] = useState('')
@@ -2624,7 +3052,7 @@ function ListingsTable({
 
   // Format availability dates for display.
   const formatDate = (date: string) =>
-    new Intl.DateTimeFormat('en-PH', {
+    new Intl.DateTimeFormat(localeForLanguage(language), {
       month: 'short',
       day: 'numeric',
       year: 'numeric',
@@ -2641,30 +3069,30 @@ function ListingsTable({
       }
     })
 
-  if (loading && !data) return <LoadingBlock text="Loading your listings…" />
-  if (error) return <div className="p-6"><Notice>{error}</Notice></div>
+  if (loading && !data) return <LoadingBlock text={t('loadingYourListings')} />
+  if (error) return <div className="p-6"><Notice>{translateServerMessage(error, t)}</Notice></div>
 
   const rows = data ?? []
 
   if (rows.length === 0)
     return (
       <div className="p-10 text-center text-sm text-[#776E67]">
-        You have not posted a crop yet. Use &quot;+ Post Available Crop&quot; to add your first listing.
+        {t('noCropPosted')}
       </div>
     )
 
   return (
     <>
-      {note && <div className="p-4"><Notice>{note}</Notice></div>}
+      {note && <div className="p-4"><Notice>{translateServerMessage(note, t)}</Notice></div>}
 
       <table>
         <thead>
           <tr>
-            <th>Listing</th>
-            <th>Status</th>
-            <th>Availability</th>
-            <th>Stock remaining</th>
-            <th>Price</th>
+            <th>{t('listing')}</th>
+            <th>{t('status')}</th>
+            <th>{t('availability')}</th>
+            <th>{t('stockRemaining')}</th>
+            <th>{t('price')}</th>
             <th></th>
           </tr>
         </thead>
@@ -2691,7 +3119,7 @@ function ListingsTable({
                   <span
                     className={`status ${isExpired ? 'withdrawn' : r.status.toLowerCase()}`}
                   >
-                    {displayStatus}
+                    {localizedStatus(displayStatus, t)}
                   </span>
                 </td>
 
@@ -2700,7 +3128,7 @@ function ListingsTable({
                     {formatDate(r.availableFrom)} –{' '}
                     {r.availableUntil
                       ? formatDate(r.availableUntil)
-                      : 'No end date'}
+                      : t('noEndDate')}
                   </span>
                 </td>
 
@@ -2722,7 +3150,7 @@ function ListingsTable({
                       onClick={() => onEditListing(r.id)}
                       className="table-action"
                     >
-                      Edit
+                      {t('edit')}
                     </button>
 
                     {r.status === 'ACTIVE' && (
@@ -2731,7 +3159,7 @@ function ListingsTable({
                         onClick={() => change(r.id, 'WITHDRAWN')}
                         className="table-action"
                       >
-                        Withdraw
+                        {t('withdraw')}
                       </button>
                     )}
 
@@ -2741,7 +3169,7 @@ function ListingsTable({
                         onClick={() => change(r.id, 'ACTIVE')}
                         className="table-action"
                       >
-                        Publish
+                        {t('publish')}
                       </button>
                     )}
 
@@ -2751,7 +3179,7 @@ function ListingsTable({
                         onClick={() => change(r.id, 'ACTIVE')}
                         className="table-action"
                       >
-                        Reactivate
+                        {t('reactivate')}
                       </button>
                     )}
                   </div>

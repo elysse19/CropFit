@@ -1,3 +1,4 @@
+import { LanguageProvider, SkipToContent } from '@/lib/i18n/LanguageProvider'
 import React from 'react'
 import type { Metadata } from 'next'
 import Script from 'next/script'
@@ -45,14 +46,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-screen bg-[#FAF8F5] text-[#302E2A] antialiased">
         <BodyCustomCode html={customScripts?.bodyStart} />
-        {addBypassLinks && (
-          <a className="figma-bypass-link" href="#root">
-            Skip to content
-          </a>
-        )}
-        <div id="root" tabIndex={-1}>
-          {children}
-        </div>
+        <LanguageProvider localizeDefaultDescription={makeSiteSettings.description == null}>
+          {addBypassLinks && <SkipToContent />}
+          <div id="root" tabIndex={-1}>
+            {children}
+          </div>
+        </LanguageProvider>
         {googleAnalyticsId && (
           <>
             <Script

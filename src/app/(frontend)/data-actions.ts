@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { listingImageUrl } from '@/lib/listing-images'
 
 type Db = Awaited<ReturnType<typeof createClient>>
 
@@ -28,6 +29,7 @@ export type MarketListing = {
   city: string
   province: string
   place: string
+  imageUrls: string[]
 }
 
 export type MatchItem = {
@@ -128,7 +130,8 @@ const LISTING_SELECT = `
   price_per_unit, available_from, available_until, status, created_at, location_id,
   custom_barangay, custom_crop_name,
   crop_type_id, unit_id,
-  seller_profiles ( display_name, seller_type )
+  seller_profiles ( display_name, seller_type ),
+  listing_images ( image_url, sort_order, is_primary )
 `
 
 
@@ -194,7 +197,12 @@ function placeOf(locs: Map<number, Loc>, locationId: number | null | undefined) 
   return { ...names, label }
 }
 
-function mapListing(row: any, locs: Map<number, Loc>, catalog: Catalog): MarketListing {
+function mapListing(
+  row: any,
+  locs: Map<number, Loc>,
+  catalog: Catalog,
+  supabase: Db,
+): MarketListing {
   const crop = catalog.crops.get(row.crop_type_id)
   const unit = catalog.units.get(row.unit_id)
   const seller = one<any>(row.seller_profiles)
@@ -212,6 +220,13 @@ function mapListing(row: any, locs: Map<number, Loc>, catalog: Catalog): MarketL
   const place = customBarangay
     ? [customBarangay, where.city].filter(Boolean).join(', ') || where.province || '—'
     : where.label
+  const imageUrls = ((row.listing_images ?? []) as {
+    image_url: string
+    sort_order: number
+    is_primary: boolean
+  }[])
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+    .map((image) => listingImageUrl(supabase.storage, image.image_url))
 
   return {
     id: row.listing_id,
@@ -233,6 +248,7 @@ function mapListing(row: any, locs: Map<number, Loc>, catalog: Catalog): MarketL
     city: where.city,
     province: where.province,
     place,
+    imageUrls,
   }
 }
 
@@ -289,7 +305,10 @@ export async function getMarketplaceAction(): Promise<Loaded<MarketListing[]>> {
     console.error('MARKETPLACE ERROR:', res.error.message, res.error.code)
     return { ok: false, error: 'Could not load the listings.' }
   }
-  return { ok: true, data: (res.data ?? []).map((row: any) => mapListing(row, locs, catalog)) }
+  return {
+    ok: true,
+    data: (res.data ?? []).map((row: any) => mapListing(row, locs, catalog, supabase)),
+  }
 }
 
 export async function getSellerContactAction(listingId: number): Promise<Loaded<SellerContact>> {
@@ -339,7 +358,10 @@ export async function getMyListingsAction(): Promise<Loaded<MarketListing[]>> {
     console.error('MY LISTINGS ERROR:', res.error.message, res.error.code)
     return { ok: false, error: 'Could not load your listings.' }
   }
-  return { ok: true, data: (res.data ?? []).map((row: any) => mapListing(row, locs, catalog)) }
+  return {
+    ok: true,
+    data: (res.data ?? []).map((row: any) => mapListing(row, locs, catalog, supabase)),
+  }
 }
 
 
@@ -873,7 +895,7 @@ export async function getMatchDashboardAction(
       locationScore: Number(row.location_score),
       distanceKm: row.distance_km === null ? null : Number(row.distance_km),
       status: row.buyer_status,
-      listing: mapListing(listing, locs, catalog),
+      listing: mapListing(listing, locs, catalog, supabase),
     })
   }
 

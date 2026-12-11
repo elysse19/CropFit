@@ -1,6 +1,11 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import {
+  LISTING_IMAGES_BUCKET,
+  MAX_LISTING_IMAGES,
+  listingImageUrl,
+} from '@/lib/listing-images'
 
 export type CatalogUnit = { id: number; code: string; name: string; perUnit: number }
 export type CatalogCrop = { id: number; name: string; category: string; units: CatalogUnit[] }
@@ -32,6 +37,7 @@ export type DraftListingData = {
   availableFrom: string
   availableUntil: string
   description: string
+  images: { path: string; url: string }[]
 }
 
 function one<T>(value: T | T[] | null | undefined): T | null {
@@ -273,7 +279,8 @@ export async function getDraftListingAction(
       price_per_unit,
       available_from,
       available_until,
-      description
+      description,
+      listing_images ( image_url, sort_order, is_primary )
     `)
     .eq('listing_id', listingId)
     .eq('seller_profile_id', seller.seller_profile_id)
@@ -283,6 +290,15 @@ export async function getDraftListingAction(
   if (error || !data) {
     return { ok: false, error: 'Listing not found or you do not have permission to edit it.' }
   }
+
+  const images = ((data as typeof data & {
+    listing_images?: { image_url: string; sort_order: number; is_primary: boolean }[]
+  }).listing_images ?? [])
+    .sort((a, b) => Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order)
+    .map((image) => ({
+      path: image.image_url,
+      url: listingImageUrl(supabase.storage, image.image_url),
+    }))
 
   return {
     ok: true,
@@ -302,6 +318,7 @@ export async function getDraftListingAction(
       availableFrom: data.available_from,
       availableUntil: data.available_until ?? '',
       description: data.description ?? '',
+      images,
     },
   }
 }
@@ -480,4 +497,177 @@ export async function updateDraftListingAction(
     ok: true,
     listingId: data.listing_id as number,
   }
+}
+
+export async function saveListingImagesAction(
+  listingId: number,
+  imagePaths: string[],
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!Number.isInteger(listingId) || listingId <= 0) {
+    return { ok: false, error: 'Invalid listing.' }
+  }
+
+  const pathPattern = new RegExp(`^${listingId}/[A-Za-z0-9-]+\\.(jpe?g|png|webp)$`, 'i')
+  if (
+    !Array.isArray(imagePaths) ||
+    imagePaths.length > MAX_LISTING_IMAGES ||
+    imagePaths.some(
+      (path) =>
+        typeof path !== 'string' ||
+        path.length > 500 ||
+        (!pathPattern.test(path) && !/^https?:\/\//i.test(path)),
+    ) ||
+    new Set(imagePaths).size !== imagePaths.length
+  ) {
+    return { ok: false, error: 'The image list is invalid.' }
+  }
+
+  const supabase = await createClient()
+  const {
+    data: { user },
+  } = await supabase.auth.getUser()
+
+  if (!user) return { ok: false, error: 'Please sign in again.' }
+
+  const { data: me } = await supabase
+    .from('users')
+    .select('account_status, seller_profiles ( seller_profile_id )')
+    .eq('auth_id', user.id)
+    .maybeSingle()
+  const seller = one<any>(me?.seller_profiles)
+
+  if (!me || !seller) {
+    return { ok: false, error: 'Only seller accounts can edit listings.' }
+  }
+
+  if (me.account_status !== 'ACTIVE') {
+    return { ok: false, error: 'This account is suspended.' }
+  }
+
+  const { data: listing, error: listingError } = await supabase
+    .from('crop_listings')
+    .select('listing_id')
+    .eq('listing_id', listingId)
+    .eq('seller_profile_id', seller.seller_profile_id)
+    .in('status', ['DRAFT', 'ACTIVE', 'WITHDRAWN'])
+    .maybeSingle()
+
+  if (listingError || !listing) {
+    return { ok: false, error: 'Listing not found or you do not have permission to edit it.' }
+  }
+
+  const { data: existingRows, error: existingError } = await supabase
+    .from('listing_images')
+    .select('image_id, image_url, sort_order, is_primary')
+    .eq('listing_id', listingId)
+    .order('sort_order')
+
+  if (existingError) {
+    console.error('LISTING IMAGES LOAD ERROR:', existingError.message, existingError.code)
+    return { ok: false, error: 'Could not save listing images. Please try again.' }
+  }
+
+  const existing = existingRows ?? []
+  const desired = new Set(imagePaths)
+  const existingPaths = new Set(existing.map((image) => image.image_url))
+  if (imagePaths.some((path) => !pathPattern.test(path) && !existingPaths.has(path))) {
+    return { ok: false, error: 'The image list is invalid.' }
+  }
+  const toAdd = imagePaths.filter((path) => !existingPaths.has(path))
+  const toRemove = existing.filter((image) => !desired.has(image.image_url))
+  const maxSortOrder = existing.reduce(
+    (max, image) => Math.max(max, image.sort_order),
+    0,
+  )
+
+  if (toAdd.length > 0) {
+    const { error: insertError } = await supabase.from('listing_images').insert(
+      toAdd.map((image_url, index) => ({
+        listing_id: listingId,
+        image_url,
+        sort_order: maxSortOrder + index + 1,
+        is_primary: false,
+      })),
+    )
+
+    if (insertError) {
+      console.error('LISTING IMAGES INSERT ERROR:', insertError.message, insertError.code)
+      return { ok: false, error: 'Could not save listing images. Please try again.' }
+    }
+  }
+
+  if (toRemove.length > 0) {
+    const { error: deleteError } = await supabase
+      .from('listing_images')
+      .delete()
+      .in(
+        'image_id',
+        toRemove.map((image) => image.image_id),
+      )
+
+    if (deleteError) {
+      console.error('LISTING IMAGES DELETE ERROR:', deleteError.message, deleteError.code)
+      return { ok: false, error: 'Could not save listing images. Please try again.' }
+    }
+  }
+
+  const remaining = existing.filter((image) => desired.has(image.image_url))
+  if (imagePaths.length > 0 && !remaining.some((image) => image.is_primary)) {
+    const firstPath = imagePaths[0]
+    const firstImage = remaining.find((image) => image.image_url === firstPath)
+
+    if (firstImage) {
+      const { error: primaryError } = await supabase
+        .from('listing_images')
+        .update({ is_primary: true })
+        .eq('image_id', firstImage.image_id)
+
+      if (primaryError) {
+        console.error('LISTING PRIMARY IMAGE ERROR:', primaryError.message, primaryError.code)
+        return { ok: false, error: 'Could not save listing images. Please try again.' }
+      }
+    } else {
+      const { error: primaryError } = await supabase
+        .from('listing_images')
+        .update({ is_primary: true })
+        .eq('listing_id', listingId)
+        .eq('image_url', firstPath)
+
+      if (primaryError) {
+        console.error('LISTING PRIMARY IMAGE ERROR:', primaryError.message, primaryError.code)
+        return { ok: false, error: 'Could not save listing images. Please try again.' }
+      }
+    }
+  }
+
+  const removablePaths = toRemove
+    .map((image) => image.image_url)
+    .filter((path) => pathPattern.test(path))
+
+  for (const path of removablePaths) {
+    const { data: references, error: referenceError } = await supabase
+      .from('listing_images')
+      .select('image_id')
+      .eq('image_url', path)
+      .limit(1)
+
+    if (referenceError) {
+      console.error('LISTING IMAGE REFERENCE CHECK ERROR:', referenceError.message, referenceError.code)
+      return { ok: false, error: 'Could not save listing images. Please try again.' }
+    }
+
+    if (references?.length) continue
+
+    const { error: storageError } = await supabase
+      .storage
+      .from(LISTING_IMAGES_BUCKET)
+      .remove([path])
+
+    if (storageError) {
+      console.error('LISTING IMAGE STORAGE DELETE ERROR:', storageError.message, storageError.name)
+      return { ok: false, error: 'Could not remove unused listing images. Please try again.' }
+    }
+  }
+
+  return { ok: true }
 }
